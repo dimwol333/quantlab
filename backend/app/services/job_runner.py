@@ -117,7 +117,7 @@ async def _gap_scan(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
 
 async def _universe_sync(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
     async with ctx.sessionmaker() as session:
-        n = await sync_universe(session, ctx.config.universe.symbols)
+        n = await sync_universe(session, ctx.config.universe.symbols, deactivate_missing=True)
         await session.commit()
     return {"symbols": n}, False
 

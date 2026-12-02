@@ -5,8 +5,7 @@ import { Disclaimer } from "./ui";
 
 export const NAV = [
   { to: "/", label: "Market Overview" },
-  { to: "/forex", label: "Forex Analysis" },
-  { to: "/stocks", label: "Stock Analysis" },
+  { to: "/forex", label: "Forex & Metals" },
   { to: "/news", label: "News Center" },
   { to: "/strategy-lab", label: "Strategy Lab" },
   { to: "/backtests", label: "Backtesting" },

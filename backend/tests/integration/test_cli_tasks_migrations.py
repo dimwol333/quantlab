@@ -13,11 +13,13 @@ from alembic.migration import MigrationContext
 from sqlalchemy import Connection, select
 
 from app import cli
-from app.core.config import YamlConfig, get_settings, get_yaml_config
+from app.core.config import UniverseEntry, YamlConfig, get_settings, get_yaml_config
 from app.core.db import make_engine, make_sessionmaker
+from app.core.enums import AssetClass
 from app.models import Base, Job, Symbol, User
 from app.providers.http import HttpClient
 from app.providers.registry import ProviderRegistry
+from app.services.symbols import sync_universe
 from app.workers import tasks
 from tests.conftest import truncate_all
 from tests.fakes import fake_config, reset
@@ -103,15 +105,36 @@ def test_cli_ingest_all_reports_failures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     async def flaky(job_type: str, params: dict[str, Any]) -> dict[str, Any]:
-        bad = params["symbol"] == "AAPL"
+        bad = params["symbol"] == "XAU_USD"
         return {"status": "FAILED" if bad else "SUCCEEDED", "error": "boom" if bad else None}
 
     monkeypatch.setattr(cli, "run_inline", flaky)
-    assert cli.main(["ingest-all", "--asset-class", "STOCK"]) == 1
+    assert cli.main(["ingest-all", "--asset-class", "FX"]) == 1
     out = json.loads(capsys.readouterr().out)
-    assert out["failed"] == {"AAPL": "boom"}
-    assert "AAPL" not in out["succeeded"]
-    assert "MSFT" in out["succeeded"]
+    assert out["failed"] == {"XAU_USD": "boom"}
+    assert "XAU_USD" not in out["succeeded"]
+    assert "EUR_USD" in out["succeeded"]
+
+
+def test_bootstrap_deactivates_symbols_removed_from_the_universe(
+    clean_db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def add_stock() -> None:
+        engine = make_engine(clean_db, pooled=False)
+        try:
+            async with make_sessionmaker(engine)() as s:
+                await sync_universe(s, [UniverseEntry(ticker="AAPL", asset_class=AssetClass.STOCK)])
+                await s.commit()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(add_stock())
+    assert cli.main(["bootstrap"]) == 0
+    capsys.readouterr()
+    rows = {s.ticker: s.is_active for s in asyncio.run(_fetch(clean_db, Symbol))}
+    assert rows["AAPL"] is False  # kept, but inactive
+    assert rows["XAU_USD"] is True
+    assert sum(rows.values()) == len(get_yaml_config().universe.symbols)
 
 
 def test_ensure_admin_resets_changed_password(clean_db: str) -> None:

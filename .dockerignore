@@ -9,3 +9,4 @@ frontend/dist
 frontend/coverage
 frontend/test-results
 frontend/playwright-report
+data

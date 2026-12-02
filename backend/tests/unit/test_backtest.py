@@ -16,9 +16,11 @@ from app.agents.strategy.metrics import compute_metrics, deflated_sharpe_ratio, 
 from app.agents.strategy.models import BacktestInput, BacktestSnapshot
 from app.agents.strategy.strategies import (
     STRATEGIES,
+    AsiaSweep,
     BollingerReversion,
     DonchianBreakout,
     LiquiditySweep,
+    LondonSweep,
     MacdTrend,
     MaCrossoverAtr,
     PriceData,
@@ -466,6 +468,60 @@ def test_session_sweep_uses_the_previous_new_york_day() -> None:
     broken = PriceData(ts, op, d.high, d.low, cl.copy())
     broken.close[4] = 102.4
     assert not strat.generate_signals(broken, p).entry[5]
+
+
+def _hourly(start_ny_utc: datetime, rows: list[tuple[float, float, float]]) -> PriceData:
+    ts = [start_ny_utc + timedelta(hours=k) for k in range(len(rows))]
+    c = np.array([r[2] for r in rows])
+    o = np.concatenate([[c[0]], c[:-1]])
+    return PriceData(ts, o, np.array([r[0] for r in rows]), np.array([r[1] for r in rows]), c)
+
+
+QUIET = (100.6, 99.6, 100.1)
+
+
+def _asia_day(sweep_hour_ny: int, winter: bool = False) -> tuple[PriceData, int]:
+    # starts 19:00 New York: 23:00 UTC in summer (EDT), 00:00 UTC next day in winter (EST)
+    start = datetime(2024, 1, 8, 0, tzinfo=UTC) if winter else datetime(2024, 6, 3, 23, tzinfo=UTC)
+    asia = [(101.0, 99.5, 100.2), (100.8, 99.0, 99.6), *[QUIET] * 5]  # 19:00-01:00 NY
+    after = [QUIET] * 14  # 02:00-15:00 NY
+    k = sweep_hour_ny - 2
+    after[k] = (101.5, 100.4, 100.7)  # wick above the Asia high (101), close back inside
+    return _hourly(start, asia + after), 7 + k
+
+
+def test_asia_sweep_trades_sweeps_of_the_asia_range_in_the_london_window() -> None:
+    strat, p = AsiaSweep(), AsiaSweep.Params(atr_period=3)
+    d, i = _asia_day(sweep_hour_ny=3)
+    lv = strat.liquidity(d, p)
+    assert np.isnan(lv.buyside[:7]).all()  # still building the range
+    assert (lv.buyside[i], lv.sellside[i]) == (101.0, 99.0)
+    sig = strat.generate_signals(d, p)
+    assert np.flatnonzero(sig.entry).tolist() == [i]
+    assert sig.entry[i] == -1
+    assert sig.target_distance is not None
+    assert sig.target_distance[i] == pytest.approx(100.7 - 99.0)
+    # the same sweep at 12:00 New York is outside the trade window: no trade
+    late, j = _asia_day(sweep_hour_ny=12)
+    assert np.isnan(strat.liquidity(late, p).buyside[j])
+    assert not strat.generate_signals(late, p).entry.any()
+    # winter time: the session is still 19:00-02:00 New York (one hour later in UTC)
+    winter, w = _asia_day(sweep_hour_ny=3, winter=True)
+    assert strat.generate_signals(winter, p).entry[w] == -1
+
+
+def test_london_sweep_uses_the_london_range() -> None:
+    start = datetime(2024, 6, 4, 6, tzinfo=UTC)  # 02:00 New York (EDT)
+    london = [(101.5, 99.5, 100.2), (100.8, 99.0, 99.6), *[QUIET] * 3]  # 02:00-06:00 NY
+    ny = [QUIET, (100.4, 98.6, 99.4), QUIET, QUIET]  # 08:00 NY sweeps the London low
+    d = _hourly(start, london + ny)
+    sig = LondonSweep().generate_signals(d, LondonSweep.Params(atr_period=3))
+    assert np.flatnonzero(sig.entry).tolist() == [6]
+    assert sig.entry[6] == 1
+    assert sig.target_distance is not None
+    assert sig.target_distance[6] == pytest.approx(101.5 - 99.4)  # the London high
+    with pytest.raises(ValueError, match="different start and end"):
+        LondonSweep.Params(trade_start=7, trade_end=7)
 
 
 def test_combinations_skip_invalid_and_hash() -> None:

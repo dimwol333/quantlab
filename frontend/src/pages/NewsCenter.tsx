@@ -14,7 +14,7 @@ export default function NewsCenter() {
     <div>
       <h1>News Center</h1>
       <div className="toolbar">
-        <label>Symbol<input value={symbol} onChange={(e) => { setSymbol(e.target.value.toUpperCase()); setOffset(0); }} placeholder="e.g. AAPL" /></label>
+        <label>Symbol<input value={symbol} onChange={(e) => { setSymbol(e.target.value.toUpperCase()); setOffset(0); }} placeholder="e.g. XAU_USD" /></label>
         <label>Impact
           <select value={impact} onChange={(e) => { setImpact(e.target.value); setOffset(0); }} aria-label="impact">
             <option value="">all</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option>

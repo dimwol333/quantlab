@@ -4,7 +4,7 @@ Used only by the `e2e` compose profile (`make e2e`). It (re)creates the database
 named in DATABASE_URL, migrates it, bootstraps the admin user and universe, and
 inserts clearly labelled synthetic inputs:
 
-* ~3 years of daily bars for EUR_USD and AAPL from a seeded random walk
+* ~3 years of daily bars for EUR_USD and XAU_USD from a seeded random walk
   (source ``synthetic-e2e``), ending yesterday;
 * three news articles with example.com URLs (source ``synthetic-e2e``);
 * one high-impact economic event two days ahead;
@@ -101,7 +101,7 @@ async def seed() -> dict[str, int]:
             days = weekdays(now - timedelta(days=1), 780)
             specs = [
                 ("EUR_USD", 1, 1.08, 0.005, 5, VolumeType.TICK),
-                ("AAPL", 2, 150.0, 0.015, 2, VolumeType.REAL),
+                ("XAU_USD", 2, 2400.0, 0.01, 2, VolumeType.TICK),
             ]
             for ticker, seed_, start, vol, dec, vtype in specs:
                 for ts, (o, h, lo, c) in zip(
@@ -130,7 +130,7 @@ async def seed() -> dict[str, int]:
             articles = [
                 ("EUR_USD", "Synthetic: euro area inflation cools in test scenario", "macro"),
                 ("EUR_USD", "Synthetic: central bank holds rates in test scenario", "macro"),
-                ("AAPL", "Synthetic: example company reports quarterly results", "earnings"),
+                ("XAU_USD", "Synthetic: gold demand rises in test scenario", "commodities"),
             ]
             for i, (ticker, title, category) in enumerate(articles):
                 text = (

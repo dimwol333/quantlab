@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,8 +37,8 @@ def _values(entry: UniverseEntry) -> dict[str, object]:
 async def upsert_symbol(session: AsyncSession, entry: UniverseEntry) -> Symbol:
     values = _values(entry)
     stmt = insert(Symbol).values(**values)
-    update = {k: stmt.excluded[k] for k in values if k != "ticker"}
-    stmt = stmt.on_conflict_do_update(index_elements=["ticker"], set_=update)
+    changes = {k: stmt.excluded[k] for k in values if k != "ticker"}
+    stmt = stmt.on_conflict_do_update(index_elements=["ticker"], set_=changes)
     await session.execute(stmt)
     symbol = await session.scalar(
         select(Symbol)
@@ -49,9 +49,19 @@ async def upsert_symbol(session: AsyncSession, entry: UniverseEntry) -> Symbol:
     return symbol
 
 
-async def sync_universe(session: AsyncSession, entries: list[UniverseEntry]) -> int:
+async def sync_universe(
+    session: AsyncSession, entries: list[UniverseEntry], *, deactivate_missing: bool = False
+) -> int:
+    """Upsert the given symbols. With ``deactivate_missing``, every other symbol is marked
+    inactive (its stored bars and analyses are kept; scheduled jobs and scans skip it)."""
     for entry in entries:
         await upsert_symbol(session, entry)
+    if deactivate_missing:
+        await session.execute(
+            update(Symbol)
+            .where(Symbol.ticker.not_in([e.ticker for e in entries]))
+            .values(is_active=False)
+        )
     return len(entries)
 
 

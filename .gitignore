@@ -11,3 +11,7 @@ node_modules/
 dist/
 models/*
 !models/.gitkeep
+data/*
+!data/histdata/
+data/histdata/*
+!data/histdata/README.txt

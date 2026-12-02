@@ -22,7 +22,7 @@ import itertools
 import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
 import numpy as np
@@ -553,6 +553,116 @@ class SessionSweep(SweepStrategy):
         return LiquidityLevels(buyside, sellside, b_ok, s_ok, valid, atr)
 
 
+def _in_hours(hour: int, start: int, end: int) -> bool:
+    """``start <= hour < end`` on a 24h clock, wrapping past midnight when start > end."""
+    return start <= hour < end if start < end else (hour >= start or hour < end)
+
+
+class SessionRangeParams(SweepParamsBase):
+    range_start: int = Field(ge=0, le=23, description="session range start, New York hour")
+    range_end: int = Field(ge=0, le=23, description="session range end (exclusive), NY hour")
+    trade_start: int = Field(ge=0, le=23, description="sweeps traded from this NY hour")
+    trade_end: int = Field(ge=0, le=23, description="... until this NY hour (exclusive)")
+    min_range_atr: float = Field(default=1.0, ge=0, description="minimum range height in ATRs")
+
+    @model_validator(mode="after")
+    def _distinct(self) -> SessionRangeParams:
+        if self.range_start == self.range_end or self.trade_start == self.trade_end:
+            raise ValueError("a session window needs different start and end hours")
+        return self
+
+
+class AsiaSweepParams(SessionRangeParams):
+    range_start: int = Field(default=19, ge=0, le=23)
+    range_end: int = Field(default=2, ge=0, le=23)
+    trade_start: int = Field(default=2, ge=0, le=23)
+    trade_end: int = Field(default=11, ge=0, le=23)
+
+
+class LondonSweepParams(SessionRangeParams):
+    range_start: int = Field(default=2, ge=0, le=23)
+    range_end: int = Field(default=7, ge=0, le=23)
+    trade_start: int = Field(default=7, ge=0, le=23)
+    trade_end: int = Field(default=11, ge=0, le=23)
+
+
+class SessionRangeSweep(SweepStrategy):
+    """External liquidity = the high/low of one trading session (e.g. Asia).
+
+    Each day the range is built from the bars that open inside the session window
+    (New York time, so daylight saving is handled). Once it is complete, sweeps of
+    its high or low are traded only inside the trade window that follows (e.g.
+    London and the New York morning). Intended for 1h bars.
+    """
+
+    def liquidity(self, data: PriceData, params: StrategyParams) -> LiquidityLevels:
+        assert isinstance(params, SessionRangeParams)
+        n = len(data)
+        buyside, sellside = np.full(n, np.nan), np.full(n, np.nan)
+        b_ok, s_ok = np.zeros(n, dtype=np.bool_), np.zeros(n, dtype=np.bool_)
+        hi = lo = math.nan  # range being built
+        rng_hi = rng_lo = math.nan  # last completed range
+        done_at: datetime | None = None
+        max_c = min_c = math.nan  # closes since the range completed, before this bar
+        building = False
+        for i in range(n):
+            ny = data.ts[i].astimezone(NEW_YORK)
+            in_range = _in_hours(ny.hour, params.range_start, params.range_end)
+            if in_range:
+                if not building:
+                    hi, lo, building = data.high[i], data.low[i], True
+                else:
+                    hi, lo = max(hi, data.high[i]), min(lo, data.low[i])
+                continue
+            if building:  # the session just ended: its range is now known
+                rng_hi, rng_lo, done_at, building = hi, lo, data.ts[i], False
+                max_c = min_c = math.nan
+            fresh = done_at is not None and data.ts[i] - done_at < timedelta(hours=20)
+            if fresh and _in_hours(ny.hour, params.trade_start, params.trade_end):
+                buyside[i], sellside[i] = rng_hi, rng_lo
+                b_ok[i] = not (max_c > rng_hi)
+                s_ok[i] = not (min_c < rng_lo)
+            c = float(data.close[i])
+            max_c = c if math.isnan(max_c) else max(max_c, c)
+            min_c = c if math.isnan(min_c) else min(min_c, c)
+        atr = ind.atr(data.high, data.low, data.close, params.atr_period)
+        with np.errstate(invalid="ignore"):
+            valid = (buyside - sellside) >= params.min_range_atr * atr
+        return LiquidityLevels(buyside, sellside, b_ok, s_ok, valid, atr)
+
+
+class AsiaSweep(SessionRangeSweep):
+    name = "asia_sweep"
+    version = "1.0.0"
+    description = (
+        "Asia range (19:00-02:00 New York) as external liquidity. During London and the New "
+        "York morning (02:00-11:00), fade a sweep of the Asia high or low that closes back "
+        "inside; stop beyond the wick; target the other side of the Asia range (or its "
+        "midpoint). Use 1h bars."
+    )
+    Params = AsiaSweepParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "atr_buffer": [0.1, 0.25],
+        "target_frac": [0.5, 1.0],
+    }
+
+
+class LondonSweep(SessionRangeSweep):
+    name = "london_sweep"
+    version = "1.0.0"
+    description = (
+        "London range (02:00-07:00 New York) as external liquidity. Around the New York open "
+        "(07:00-11:00), fade a sweep of the London high or low that closes back inside; stop "
+        "beyond the wick; target the other side of the London range (or its midpoint). Use "
+        "1h bars."
+    )
+    Params = LondonSweepParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "atr_buffer": [0.1, 0.25],
+        "target_frac": [0.5, 1.0],
+    }
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     s.name: s
     for s in (
@@ -564,6 +674,8 @@ STRATEGIES: dict[str, type[Strategy]] = {
         BollingerReversion,
         LiquiditySweep,
         SessionSweep,
+        AsiaSweep,
+        LondonSweep,
     )
 }
 

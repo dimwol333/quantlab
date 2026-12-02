@@ -393,3 +393,31 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   with absolute entry (next open), stop, target, R:R, status (pending, active,
   target hit, stopped) and the backtest status, so an untested or rejected setup
   is labelled as such.
+
+## Forex focus
+
+- **A-132 Forex and metals only.** The universe is 17 FX pairs plus XAU_USD and
+  XAG_USD. Stock support stays in the code (and its tests) but no stock is in the
+  universe; `bootstrap` and the universe sync mark symbols missing from the list
+  inactive instead of deleting their data. The Stock Analysis page and the
+  stocks/FX selectors were removed from the UI.
+- **A-133 Session sweeps.** `asia_sweep`: the Asia range is the high/low of 1h bars
+  opening 19:00-02:00 New York time; sweeps are traded 02:00-11:00 (London and the
+  New York morning). `london_sweep`: range 02:00-07:00, traded 07:00-11:00. Hours are
+  New York wall-clock, so daylight saving is handled, and they are parameters (the
+  Strategy Lab grid can change them). A range is used only within 20 hours of
+  completing. Everything else (intact levels, stop, target, minimum R:R) is as in
+  A-130. These need 1h bars, i.e. imported history or OANDA.
+- **A-134 CSV import (HistData).** 1-minute files (HistData Generic ASCII or
+  MetaTrader format, detected per file) are converted from a fixed UTC offset
+  (HistData: EST without DST, UTC-5) and aggregated onto the FX calendar
+  (`expected_bar_starts`, New York 17:00 alignment). Bars the data does not cover
+  from start to end are dropped (the first bar joined midway, the last unfinished
+  bar); weekend minutes are ignored and counted; bars whose high/low contradict
+  their open/close are dropped. Prices are bid prices; volume is stored as NULL.
+  Imported bars have source `histdata` and are never mixed with another source
+  (`--replace` deletes the other source's bars first). The symbol comes from the
+  file name (`DAT_ASCII_XAUUSD_M1_2023.csv` -> XAU_USD) unless `--symbol` is given.
+- **A-135 Setups flag a shrunken R:R.** The minimum R:R is checked at the sweep
+  close; when the next open gaps toward the target, the setup reports
+  `rr_below_min` and the page marks it.

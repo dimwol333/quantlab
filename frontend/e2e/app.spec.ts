@@ -33,7 +33,7 @@ test("market overview shows stored series and events", async ({ page }) => {
 });
 
 test("forex analysis draws candles with indicators and support/resistance", async ({ page }) => {
-  await page.getByRole("link", { name: "Forex Analysis" }).click();
+  await page.getByRole("link", { name: "Forex & Metals" }).click();
   await page.getByLabel("symbol").selectOption("EUR_USD");
   const chart = page.getByTestId("candles");
   await expect(chart.locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
@@ -48,9 +48,9 @@ test("forex analysis draws candles with indicators and support/resistance", asyn
   await expect(page.getByLabel("probabilities")).toBeVisible({ timeout: 60_000 });
 });
 
-test("stock analysis lists stocks", async ({ page }) => {
-  await page.getByRole("link", { name: "Stock Analysis" }).click();
-  await page.getByLabel("symbol").selectOption("AAPL");
+test("gold is analysed on the forex page", async ({ page }) => {
+  await page.getByRole("link", { name: "Forex & Metals" }).click();
+  await page.getByLabel("symbol").selectOption("XAU_USD");
   await expect(page.getByTestId("candles").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
 });
 
@@ -109,12 +109,11 @@ test("recommendation pipeline shows reasoning, gates and a reproducible replay",
 test("market scan backtests every strategy and ranks the results", async ({ page }) => {
   test.setTimeout(300_000);
   await page.getByRole("link", { name: "Market Scan" }).click();
-  await page.getByLabel("markets").selectOption("FX");
   await page.getByRole("button", { name: "Run scan" }).click();
-  // Only EUR_USD has (synthetic) bars; the other pairs are reported as data errors.
+  // Only EUR_USD and XAU_USD have (synthetic) bars; the other pairs are reported as data errors.
   await expect(page.getByTestId("scan-status")).toContainText("SUCCEEDED", { timeout: 240_000 });
   const board = page.getByTestId("leaderboard");
-  await expect(board.getByRole("row")).toHaveCount(9); // header + 8 strategies
+  await expect(board.getByRole("row")).toHaveCount(21); // header + 2 symbols x 10 strategies
   await expect(board.getByRole("cell", { name: "EUR_USD" }).first()).toBeVisible();
 });
 

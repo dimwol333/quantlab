@@ -14,6 +14,8 @@ Levels are absolute prices on raw (unadjusted) bars, i.e. what a broker shows:
 * target: the liquidity on the other side (or the range midpoint)
 * status: PENDING (no fill yet), ACTIVE, TARGET_HIT or STOPPED (if one bar
   touches both, STOPPED, as in the backtest engine)
+* rr_below_min: the R:R at the actual entry is below the strategy's minimum
+  (it is checked at the sweep close; a gap at the next open can shrink it)
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from app.providers.base import OHLCVProvider
 from app.providers.registry import ProviderRegistry
 from app.services.symbols import active_symbols
 
-SWEEP_STRATEGIES = ("liquidity_sweep", "session_sweep")
+SWEEP_STRATEGIES = ("liquidity_sweep", "session_sweep", "asia_sweep", "london_sweep")
 HISTORY_BARS = 400  # enough for the longest range, ATR warm-up and the lookback
 
 
@@ -181,6 +183,7 @@ class SweepSetupService:
                     status = "TARGET_HIT"
                     break
         risk = abs(entry - stop)
+        rr = abs(target - entry) / risk if risk > 0 else None
         return {
             "direction": "LONG" if d > 0 else "SHORT",
             "sweep_ts": rows[i].ts,
@@ -194,7 +197,9 @@ class SweepSetupService:
             "filled_at": filled_at,
             "stop": stop,
             "target": target,
-            "risk_reward": abs(target - entry) / risk if risk > 0 else None,
+            "risk_reward": rr,
+            # the minimum is checked at the sweep close; a gap at the open can shrink it
+            "rr_below_min": rr is None or rr < params.min_rr,
             "status": status,
             "bars_ago": n - 1 - i,
             "last_close": float(data.close[-1]),

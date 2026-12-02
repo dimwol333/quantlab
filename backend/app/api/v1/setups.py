@@ -38,6 +38,9 @@ class SweepSetupOut(BaseModel):
     stop: float
     target: float
     risk_reward: float | None
+    rr_below_min: bool = Field(
+        description="R:R at the actual entry is below the strategy's min_rr (e.g. after a gap)"
+    )
     status: str = Field(description="PENDING | ACTIVE | TARGET_HIT | STOPPED")
     bars_ago: int
     last_close: float

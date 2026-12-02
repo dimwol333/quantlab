@@ -118,7 +118,7 @@ describe("symbol analysis", () => {
       [`GET ${V1}/analysis/fundamental/latest`]: () => ({ status: 404, body: { detail: "none" } }),
       [`GET ${V1}/news/sentiment/latest`]: () => ({ status: 404, body: { detail: "none" } }),
     });
-    renderApp("/stocks");
+    renderApp("/forex");
     expect(await screen.findByText(/No bars stored for EUR_USD 1d/)).toBeInTheDocument();
     expect(await screen.findByText(/No technical analysis stored yet/)).toBeInTheDocument();
     expect(await screen.findByText(/No fundamental analysis stored yet/)).toBeInTheDocument();
@@ -127,8 +127,8 @@ describe("symbol analysis", () => {
 
   it("explains an empty universe", async () => {
     mockFetch({ [`GET ${V1}/market-data/symbols`]: page([]) });
-    renderApp("/stocks");
-    expect(await screen.findByText("No STOCK symbols in the universe.")).toBeInTheDocument();
+    renderApp("/forex");
+    expect(await screen.findByText("No FX symbols in the universe.")).toBeInTheDocument();
   });
 });
 
@@ -154,7 +154,7 @@ describe("news center", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("offset=25"))).toBe(true));
     await userEvent.click(screen.getByRole("button", { name: "Previous" }));
     await userEvent.selectOptions(screen.getByLabelText("impact"), "HIGH");
-    await userEvent.type(screen.getByPlaceholderText("e.g. AAPL"), "eur");
+    await userEvent.type(screen.getByPlaceholderText("e.g. XAU_USD"), "eur");
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("impact=HIGH"))).toBe(true));
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("symbol=EUR"))).toBe(true);
   });
@@ -241,7 +241,7 @@ describe("backtesting dashboard", () => {
 
 describe("market scan", () => {
   const entry = (over: Record<string, unknown>) => ({
-    backtest_id: "bt-1", symbol: "AAPL", asset_class: "STOCK", strategy: "trend_pullback", timeframe: "1d",
+    backtest_id: "bt-1", symbol: "XAU_USD", asset_class: "FX", strategy: "trend_pullback", timeframe: "1d",
     status: "VALIDATED", checks_passed: 8, checks_total: 8, failed_checks: [], oos_sharpe: 1.234,
     oos_total_return: 0.18, oos_trades: 42, is_trades: 160, deflated_sharpe: 0.97, params: {},
     data_end: "2026-12-01T00:00:00Z", created_at: "2026-12-02T00:00:00Z", ...over,
@@ -273,7 +273,6 @@ describe("market scan", () => {
     expect(within(table).getByText("5/8")).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText("timeframe"), "4h");
-    await userEvent.selectOptions(screen.getByLabelText("markets"), "FX");
     await userEvent.click(screen.getByRole("button", { name: "Run scan" }));
     expect(await screen.findByText(/3 \/ 10 backtests/)).toBeInTheDocument();
     expect(await screen.findByText(/10 \/ 10 backtests/, undefined, { timeout: 4000 })).toBeInTheDocument();
@@ -281,7 +280,7 @@ describe("market scan", () => {
     // the table reloads when the scan ends
     await waitFor(() => expect(within(screen.getByTestId("leaderboard")).getAllByRole("row")).toHaveLength(4));
     const post = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/backtests/scan"));
-    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ timeframe: "4h", asset_class: "FX" });
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ timeframe: "4h" });
 
     await userEvent.click(screen.getByRole("checkbox"));
     await waitFor(() => expect(within(screen.getByTestId("leaderboard")).getAllByRole("row")).toHaveLength(2));
@@ -300,7 +299,7 @@ describe("liquidity setups", () => {
       [`GET ${V1}/setups/sweeps`]: (url: URL) => ({
         body: url.searchParams.get("strategy") === "session_sweep" ? [] : [
           fx.sweep,
-          { ...fx.sweep, symbol: "AAPL", asset_class: "STOCK", direction: "LONG", swept_side: "SELLSIDE",
+          { ...fx.sweep, symbol: "XAU_USD", direction: "LONG", swept_side: "SELLSIDE", rr_below_min: true, risk_reward: 0.8,
             status: "PENDING", filled_at: null, backtest_status: "REJECTED", backtest_id: "bt-9" },
         ],
       }),
@@ -317,21 +316,24 @@ describe("liquidity setups", () => {
     expect(within(table).getByText("pending (fills at next open)")).toBeInTheDocument();
     expect(within(table).getByRole("link", { name: "REJECTED" })).toHaveAttribute("href", "/backtests/bt-9");
     expect(screen.getByText(/pending: the entry is the next bar's open/)).toBeInTheDocument();
+    expect(within(table).getByText("0.80 ⚠")).toHaveClass("neg");
+    expect(screen.getByText(/R:R below the strategy's minimum at the actual entry/)).toBeInTheDocument();
 
     // first row is charted by default, with a warning that it is not backtested
     expect(await screen.findByTestId("sweep-chart")).toHaveAttribute(
       "data-traces", "candlestick,scatter,scatter,scatter,scatter,scatter,scatter");
     expect(screen.getByText(/has not been backtested on EUR_USD 1d/)).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("strategy=asia_sweep");
     const barCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/market-data/ohlcv"));
     expect(String(barCall?.[0])).toContain("adjusted=false");
 
-    await userEvent.click(screen.getByRole("button", { name: "chart AAPL" }));
-    expect(await screen.findByText(/was REJECTED in backtesting on AAPL 1d/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "chart XAU_USD" }));
+    expect(await screen.findByText(/was REJECTED in backtesting on XAU_USD 1d/)).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText("within"), "50");
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("within=50"))).toBe(true));
     await userEvent.selectOptions(screen.getByLabelText("strategy"), "session_sweep");
-    expect(await screen.findByText(/No sweeps in the last 50 bars on 1d/)).toBeInTheDocument();
+    expect(await screen.findByText(/No sweeps in the last 50 bars on 1h/)).toBeInTheDocument();
   });
 });
 

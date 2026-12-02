@@ -99,6 +99,7 @@ async def test_sweep_setups_report_levels_and_status(
         (acme["entry"] - acme["target"]) / (acme["stop"] - acme["entry"])
     )
     assert acme["bars_ago"] == 2
+    assert acme["rr_below_min"] is False
     assert acme["backtest_status"] == "NOT_TESTED"
     assert by["DELTA"]["filled_at"] is None
     assert by["DELTA"]["entry"] == 104.0

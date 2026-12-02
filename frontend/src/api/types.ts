@@ -296,6 +296,7 @@ export interface SweepSetup {
   stop: number;
   target: number;
   risk_reward: number | null;
+  rr_below_min: boolean;
   status: "PENDING" | "ACTIVE" | "TARGET_HIT" | "STOPPED";
   bars_ago: number;
   last_close: number;

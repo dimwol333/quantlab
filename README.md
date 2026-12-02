@@ -79,12 +79,28 @@ curl -s "localhost:8000/api/v1/recommendations?symbol=EUR_USD" -H "Authorization
 curl -s localhost:8000/api/v1/recommendations/<id>/replay -H "Authorization: Bearer $TOKEN"
 ```
 
-## Symbol universe
+## Symbol universe (forex and metals)
 
-`config/symbols.yaml` lists 51 large-cap US stocks (all 11 sectors), 17 FX pairs
-(majors and main crosses) and gold and silver (`XAU_USD`, `XAG_USD`). Add or remove lines, then run `ingest-all` (it syncs the
-list first). Stocks and daily FX use Yahoo Finance and need no key. Intraday FX
-(1h/4h) needs `OANDA_API_TOKEN` in `.env`; when it is set, OANDA is used for FX. The scheduler keeps every listed symbol updated.
+`config/symbols.yaml` lists gold and silver (`XAU_USD`, `XAG_USD`) and 17 FX pairs
+(majors and main crosses). Symbols removed from the list are marked inactive on the
+next bootstrap; their stored data is kept. Daily bars come from Yahoo Finance (no
+key; gold and silver from COMEX futures). Live intraday FX needs `OANDA_API_TOKEN`.
+
+## Intraday history from HistData.com (free)
+
+1. On histdata.com, download the **1-minute "Generic ASCII"** (or MetaTrader) files
+   for the pairs you want, e.g. XAUUSD and EURUSD, one zip per year.
+2. Put the zips in `data/histdata/` in this folder (no need to unzip).
+3. Import (builds 1h and 4h bars on the FX calendar; the files are EST without
+   daylight saving, i.e. UTC-5, which is the default):
+
+```bash
+docker compose exec api python -m app.cli import-csv /data/histdata
+```
+
+Add `--timeframes 1h,4h,1d --replace` to also replace the Yahoo daily series. A series
+is never mixed with another source; re-importing the same files is safe. Imported
+series are not updated automatically: import newer files to extend them.
 
 ## Web app
 
@@ -105,11 +121,10 @@ it; otherwise it follows the technical bias and is labelled *unvalidated, for st
 The action (LONG/SHORT/WATCHLIST/HOLD) is still decided by the gates.
 
 Strategies: `ma_crossover_atr`, `rsi_mean_reversion`, `donchian_breakout`,
-`trend_pullback`, `macd_trend`, `bollinger_reversion`, `liquidity_sweep` and
-`session_sweep` (fade a sweep of the trading range's or the previous day's
-high/low; take-profit at the opposite liquidity; see ASSUMPTIONS A-130). Stocks have 1h/4h history for
-about the last two years (`ingest-all 4h --asset-class STOCK`); intraday FX needs OANDA.
-Nothing in the UI can place an order.
+`trend_pullback`, `macd_trend`, `bollinger_reversion`, `liquidity_sweep`,
+`session_sweep`, `asia_sweep` and `london_sweep` (fade a sweep of the swing range,
+the previous day, the Asia session or the London session; take-profit at the
+opposite liquidity; see ASSUMPTIONS A-130 and A-133). Nothing in the UI can place an order.
 
 Frontend development with hot reload (API from `docker compose up`):
 

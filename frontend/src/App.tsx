@@ -21,8 +21,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<MarketOverview />} />
-        <Route path="forex" element={<SymbolAnalysis assetClass="FX" title="Forex Analysis" />} />
-        <Route path="stocks" element={<SymbolAnalysis assetClass="STOCK" title="Stock Analysis" />} />
+        <Route path="forex" element={<SymbolAnalysis assetClass="FX" title="Forex & Metals Analysis" />} />
         <Route path="news" element={<NewsCenter />} />
         <Route path="strategy-lab" element={<StrategyLab />} />
         <Route path="backtests" element={<BacktestList />} />

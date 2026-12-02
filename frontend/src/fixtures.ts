@@ -121,5 +121,5 @@ export const sweep: SweepSetup = {
   backtest_status: "NOT_TESTED", backtest_id: null, direction: "SHORT", sweep_ts: "2024-06-04T00:00:00Z",
   swept_side: "BUYSIDE", swept_level: 1.0912, range_high: 1.0912, range_low: 1.0701, sweep_extreme: 1.0935,
   entry: 1.0895, entry_basis: "next open", filled_at: "2024-06-05T00:00:00Z", stop: 1.0941, target: 1.0701,
-  risk_reward: 4.2, status: "ACTIVE", bars_ago: 1, last_close: 1.082,
+  risk_reward: 4.2, rr_below_min: false, status: "ACTIVE", bars_ago: 1, last_close: 1.082,
 };

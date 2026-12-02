@@ -9,7 +9,6 @@ import { day, num, pct } from "../lib/format";
 
 export default function MarketScan() {
   const [timeframe, setTimeframe] = useState("1d");
-  const [assetClass, setAssetClass] = useState("");
   const [onlyValidated, setOnlyValidated] = useState(false);
   const start = useStartJob("/backtests/scan");
   const job = useJob(start.data?.job_id);
@@ -21,7 +20,7 @@ export default function MarketScan() {
     if (finished) void qc.invalidateQueries({ queryKey: ["leaderboard"] });
   }, [finished, qc]);
   const board = useLeaderboard(
-    { timeframe, asset_class: assetClass || undefined, status: onlyValidated ? "VALIDATED" : undefined },
+    { timeframe, status: onlyValidated ? "VALIDATED" : undefined },
     running ? 10_000 : false,
   );
   const progress = job.data?.result as
@@ -31,7 +30,7 @@ export default function MarketScan() {
 
   function run(e: FormEvent) {
     e.preventDefault();
-    start.mutate({ timeframe, ...(assetClass ? { asset_class: assetClass } : {}) });
+    start.mutate({ timeframe });
   }
 
   const rows = board.data ?? [];
@@ -42,18 +41,13 @@ export default function MarketScan() {
       <p className="muted">
         Backtests every strategy on every symbol with the same strict validation as the Strategy Lab, then ranks the
         latest result for each pair: validated first, then by checks passed and holdout Sharpe. Load prices for the
-        timeframe first (e.g. <code>ingest-all 4h</code>).
+        timeframe first: daily via <code>ingest-all</code>, 1h/4h by importing HistData files (<code>import-csv</code>).
       </p>
       <Card title="Run a scan">
         <form onSubmit={run} className="form inline" aria-label="scan">
           <label>Timeframe
             <select value={timeframe} onChange={(e) => setTimeframe(e.target.value)} aria-label="timeframe">
               <option value="1d">1d</option><option value="4h">4h</option><option value="1h">1h</option>
-            </select>
-          </label>
-          <label>Markets
-            <select value={assetClass} onChange={(e) => setAssetClass(e.target.value)} aria-label="markets">
-              <option value="">stocks and FX</option><option value="STOCK">stocks</option><option value="FX">FX and metals</option>
             </select>
           </label>
           <button type="submit" disabled={start.isPending || running}>{running ? "Scanning…" : "Run scan"}</button>

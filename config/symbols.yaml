@@ -1,60 +1,12 @@
-# Research universe. Synced into the `symbols` table by `python -m app.cli bootstrap`
-# (also run by `ingest-all` and the beat schedule). Stocks: Yahoo Finance tickers.
-# FX: BASE_QUOTE as OANDA instruments. Add or remove lines freely.
+# Research universe: forex and precious metals. Synced into the `symbols` table by
+# `python -m app.cli bootstrap` (also run by `ingest-all` and the beat schedule).
+# Symbols removed from this list are marked inactive; their stored data is kept.
+# Tickers are OANDA-style BASE_QUOTE. Metals: one unit = one troy ounce (see risk.yaml).
 symbols:
-  # US stocks: large caps across all 11 GICS sectors
-  - {ticker: AAPL, asset_class: STOCK, name: 'Apple Inc.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: MSFT, asset_class: STOCK, name: 'Microsoft Corp.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: NVDA, asset_class: STOCK, name: 'NVIDIA Corp.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: AVGO, asset_class: STOCK, name: 'Broadcom Inc.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: ORCL, asset_class: STOCK, name: 'Oracle Corp.', exchange: NYSE, currency: USD, sector: Information Technology}
-  - {ticker: ADBE, asset_class: STOCK, name: 'Adobe Inc.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: CRM, asset_class: STOCK, name: 'Salesforce Inc.', exchange: NYSE, currency: USD, sector: Information Technology}
-  - {ticker: AMD, asset_class: STOCK, name: 'Advanced Micro Devices Inc.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: INTC, asset_class: STOCK, name: 'Intel Corp.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: CSCO, asset_class: STOCK, name: 'Cisco Systems Inc.', exchange: NASDAQ, currency: USD, sector: Information Technology}
-  - {ticker: AMZN, asset_class: STOCK, name: 'Amazon.com Inc.', exchange: NASDAQ, currency: USD, sector: Consumer Discretionary}
-  - {ticker: TSLA, asset_class: STOCK, name: 'Tesla Inc.', exchange: NASDAQ, currency: USD, sector: Consumer Discretionary}
-  - {ticker: HD, asset_class: STOCK, name: 'Home Depot Inc.', exchange: NYSE, currency: USD, sector: Consumer Discretionary}
-  - {ticker: MCD, asset_class: STOCK, name: 'McDonald''s Corp.', exchange: NYSE, currency: USD, sector: Consumer Discretionary}
-  - {ticker: NKE, asset_class: STOCK, name: 'Nike Inc.', exchange: NYSE, currency: USD, sector: Consumer Discretionary}
-  - {ticker: GOOGL, asset_class: STOCK, name: 'Alphabet Inc. (Class A)', exchange: NASDAQ, currency: USD, sector: Communication Services}
-  - {ticker: META, asset_class: STOCK, name: 'Meta Platforms Inc.', exchange: NASDAQ, currency: USD, sector: Communication Services}
-  - {ticker: NFLX, asset_class: STOCK, name: 'Netflix Inc.', exchange: NASDAQ, currency: USD, sector: Communication Services}
-  - {ticker: DIS, asset_class: STOCK, name: 'Walt Disney Co.', exchange: NYSE, currency: USD, sector: Communication Services}
-  - {ticker: T, asset_class: STOCK, name: 'AT&T Inc.', exchange: NYSE, currency: USD, sector: Communication Services}
-  - {ticker: VZ, asset_class: STOCK, name: 'Verizon Communications Inc.', exchange: NYSE, currency: USD, sector: Communication Services}
-  - {ticker: JPM, asset_class: STOCK, name: 'JPMorgan Chase & Co.', exchange: NYSE, currency: USD, sector: Financials}
-  - {ticker: BAC, asset_class: STOCK, name: 'Bank of America Corp.', exchange: NYSE, currency: USD, sector: Financials}
-  - {ticker: WFC, asset_class: STOCK, name: 'Wells Fargo & Co.', exchange: NYSE, currency: USD, sector: Financials}
-  - {ticker: GS, asset_class: STOCK, name: 'Goldman Sachs Group Inc.', exchange: NYSE, currency: USD, sector: Financials}
-  - {ticker: MS, asset_class: STOCK, name: 'Morgan Stanley', exchange: NYSE, currency: USD, sector: Financials}
-  - {ticker: V, asset_class: STOCK, name: 'Visa Inc.', exchange: NYSE, currency: USD, sector: Financials}
-  - {ticker: MA, asset_class: STOCK, name: 'Mastercard Inc.', exchange: NYSE, currency: USD, sector: Financials}
-  - {ticker: JNJ, asset_class: STOCK, name: 'Johnson & Johnson', exchange: NYSE, currency: USD, sector: Health Care}
-  - {ticker: UNH, asset_class: STOCK, name: 'UnitedHealth Group Inc.', exchange: NYSE, currency: USD, sector: Health Care}
-  - {ticker: LLY, asset_class: STOCK, name: 'Eli Lilly and Co.', exchange: NYSE, currency: USD, sector: Health Care}
-  - {ticker: PFE, asset_class: STOCK, name: 'Pfizer Inc.', exchange: NYSE, currency: USD, sector: Health Care}
-  - {ticker: MRK, asset_class: STOCK, name: 'Merck & Co. Inc.', exchange: NYSE, currency: USD, sector: Health Care}
-  - {ticker: ABBV, asset_class: STOCK, name: 'AbbVie Inc.', exchange: NYSE, currency: USD, sector: Health Care}
-  - {ticker: WMT, asset_class: STOCK, name: 'Walmart Inc.', exchange: NYSE, currency: USD, sector: Consumer Staples}
-  - {ticker: COST, asset_class: STOCK, name: 'Costco Wholesale Corp.', exchange: NASDAQ, currency: USD, sector: Consumer Staples}
-  - {ticker: PG, asset_class: STOCK, name: 'Procter & Gamble Co.', exchange: NYSE, currency: USD, sector: Consumer Staples}
-  - {ticker: KO, asset_class: STOCK, name: 'Coca-Cola Co.', exchange: NYSE, currency: USD, sector: Consumer Staples}
-  - {ticker: PEP, asset_class: STOCK, name: 'PepsiCo Inc.', exchange: NASDAQ, currency: USD, sector: Consumer Staples}
-  - {ticker: XOM, asset_class: STOCK, name: 'Exxon Mobil Corp.', exchange: NYSE, currency: USD, sector: Energy}
-  - {ticker: CVX, asset_class: STOCK, name: 'Chevron Corp.', exchange: NYSE, currency: USD, sector: Energy}
-  - {ticker: COP, asset_class: STOCK, name: 'ConocoPhillips', exchange: NYSE, currency: USD, sector: Energy}
-  - {ticker: CAT, asset_class: STOCK, name: 'Caterpillar Inc.', exchange: NYSE, currency: USD, sector: Industrials}
-  - {ticker: BA, asset_class: STOCK, name: 'Boeing Co.', exchange: NYSE, currency: USD, sector: Industrials}
-  - {ticker: GE, asset_class: STOCK, name: 'GE Aerospace', exchange: NYSE, currency: USD, sector: Industrials}
-  - {ticker: HON, asset_class: STOCK, name: 'Honeywell International Inc.', exchange: NASDAQ, currency: USD, sector: Industrials}
-  - {ticker: UPS, asset_class: STOCK, name: 'United Parcel Service Inc.', exchange: NYSE, currency: USD, sector: Industrials}
-  - {ticker: NEE, asset_class: STOCK, name: 'NextEra Energy Inc.', exchange: NYSE, currency: USD, sector: Utilities}
-  - {ticker: DUK, asset_class: STOCK, name: 'Duke Energy Corp.', exchange: NYSE, currency: USD, sector: Utilities}
-  - {ticker: LIN, asset_class: STOCK, name: 'Linde plc', exchange: NASDAQ, currency: USD, sector: Materials}
-  - {ticker: AMT, asset_class: STOCK, name: 'American Tower Corp.', exchange: NYSE, currency: USD, sector: Real Estate}
-  # FX: majors and the most traded crosses
+  # Precious metals
+  - {ticker: XAU_USD, asset_class: FX, name: Gold}
+  - {ticker: XAG_USD, asset_class: FX, name: Silver}
+  # Majors
   - {ticker: EUR_USD, asset_class: FX}
   - {ticker: GBP_USD, asset_class: FX}
   - {ticker: USD_JPY, asset_class: FX}
@@ -62,6 +14,7 @@ symbols:
   - {ticker: USD_CAD, asset_class: FX}
   - {ticker: AUD_USD, asset_class: FX}
   - {ticker: NZD_USD, asset_class: FX}
+  # Crosses
   - {ticker: EUR_GBP, asset_class: FX}
   - {ticker: EUR_JPY, asset_class: FX}
   - {ticker: EUR_CHF, asset_class: FX}
@@ -72,6 +25,3 @@ symbols:
   - {ticker: CAD_JPY, asset_class: FX}
   - {ticker: CHF_JPY, asset_class: FX}
   - {ticker: AUD_NZD, asset_class: FX}
-  # Precious metals, quoted like FX pairs (one unit = one troy ounce; see config/risk.yaml)
-  - {ticker: XAU_USD, asset_class: FX, name: Gold}
-  - {ticker: XAG_USD, asset_class: FX, name: Silver}

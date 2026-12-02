@@ -25,6 +25,8 @@ x-backend: &backend
     - ./backend:/app
     - ./config:/config:ro
     - ./models:/models:ro
+    # Downloaded history files (e.g. HistData zips) for `app.cli import-csv`
+    - ./data:/data:ro
 
 x-e2e-env: &e2e-env
   <<: *backend-env
