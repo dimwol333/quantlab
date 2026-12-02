@@ -25,6 +25,8 @@ make test-frontend  # tsc + Vitest with coverage thresholds
 make e2e            # Playwright in Chromium against an isolated stack on SYNTHETIC data
 make logs
 make ingest SYMBOL=AAPL TF=1d
+docker compose exec api python -m app.cli ingest-all                     # every symbol, daily bars
+docker compose exec api python -m app.cli ingest-all --asset-class STOCK # stocks only (no key needed)
 make calendars
 ```
 
@@ -76,6 +78,13 @@ curl -s -X POST localhost:8000/api/v1/recommendations/run -H "Authorization: Bea
 curl -s "localhost:8000/api/v1/recommendations?symbol=EUR_USD" -H "Authorization: Bearer $TOKEN"
 curl -s localhost:8000/api/v1/recommendations/<id>/replay -H "Authorization: Bearer $TOKEN"
 ```
+
+## Symbol universe
+
+`config/symbols.yaml` lists 51 large-cap US stocks (all 11 sectors) and 17 FX pairs
+(majors and main crosses). Add or remove lines, then run `ingest-all` (it syncs the
+list first). Stocks use Yahoo Finance and need no key; FX needs `OANDA_API_TOKEN`
+(free practice account) in `.env`. The scheduler keeps every listed symbol updated.
 
 ## Web app
 

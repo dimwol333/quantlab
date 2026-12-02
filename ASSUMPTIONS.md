@@ -327,3 +327,12 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   branches) and Playwright E2E.
 - **A-121 Frontend image Node version** is 22.23.5: jsdom 31 requires Node
   >= 22.22, and npm in the 22.12 image crashed during `npm ci`.
+
+## After Phase 6
+
+- **A-122 Larger default universe.** 51 large-cap US stocks covering all 11 GICS
+  sectors plus 17 FX pairs (7 majors, 10 crosses). ETFs and indices are left out
+  because the fundamental agent reads company filings.
+- **A-123 `ingest-all`** syncs the universe, then ingests each symbol in turn
+  (sequentially, to stay inside free-tier rate limits). A failing symbol is
+  reported and skipped; the exit code is 1 if any failed.

@@ -2,6 +2,7 @@
 
 python -m app.cli bootstrap                   # seed admin user + symbol universe
 python -m app.cli ingest AAPL 1d [--start ISO] [--end ISO]
+python -m app.cli ingest-all [1d] [--asset-class STOCK|FX]   # every universe symbol
 python -m app.cli calendars
 python -m app.cli gap-scan
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 from typing import Any
 
 from app.core.config import get_settings, get_yaml_config
@@ -59,6 +61,34 @@ async def run_inline(job_type: str, params: dict[str, Any]) -> dict[str, Any]:
         await engine.dispose()
 
 
+async def ingest_all(
+    timeframe: str, asset_class: str | None, start: str | None, end: str | None
+) -> dict[str, Any]:
+    """Sync the universe, then ingest every symbol in it (one at a time).
+
+    A failing symbol (no provider key, unknown ticker, network error) is
+    reported and skipped; the rest still run.
+    """
+    await bootstrap()
+    tickers = [
+        s.ticker
+        for s in get_yaml_config().universe.symbols
+        if asset_class is None or s.asset_class.value == asset_class
+    ]
+    succeeded: list[str] = []
+    failed: dict[str, str] = {}
+    for i, ticker in enumerate(tickers, 1):
+        params = {"symbol": ticker, "timeframe": timeframe, "start": start, "end": end}
+        out = await run_inline("ohlcv_ingest", params)
+        ok = out["status"] == "SUCCEEDED"
+        if ok:
+            succeeded.append(ticker)
+        else:
+            failed[ticker] = str(out["error"])
+        print(f"[{i}/{len(tickers)}] {ticker}: {out['status']}", file=sys.stderr, flush=True)
+    return {"timeframe": timeframe, "succeeded": succeeded, "failed": failed}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -68,6 +98,11 @@ def main(argv: list[str] | None = None) -> int:
     ing.add_argument("timeframe", choices=["1h", "4h", "1d"])
     ing.add_argument("--start")
     ing.add_argument("--end")
+    alling = sub.add_parser("ingest-all")
+    alling.add_argument("timeframe", nargs="?", default="1d", choices=["1h", "4h", "1d"])
+    alling.add_argument("--asset-class", choices=["STOCK", "FX"])
+    alling.add_argument("--start")
+    alling.add_argument("--end")
     sub.add_parser("calendars")
     sub.add_parser("gap-scan")
     args = parser.parse_args(argv)
@@ -83,6 +118,10 @@ def main(argv: list[str] | None = None) -> int:
             "end": args.end,
         }
         out = asyncio.run(run_inline("ohlcv_ingest", params))
+    elif args.cmd == "ingest-all":
+        out = asyncio.run(ingest_all(args.timeframe, args.asset_class, args.start, args.end))
+        print(json.dumps(out, indent=2))
+        return 0 if not out["failed"] else 1
     elif args.cmd == "calendars":
         out = asyncio.run(run_inline("calendars_refresh", {}))
     else:

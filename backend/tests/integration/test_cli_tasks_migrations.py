@@ -84,6 +84,36 @@ def test_cli_bootstrap_and_commands(
     assert cli.main(["ingest", "NOPE", "1d"]) == 1
 
 
+def test_cli_ingest_all(
+    clean_db: str, fake_registry: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    window = ["--start", "2024-01-01T00:00:00+00:00", "--end", "2024-01-05T00:00:00+00:00"]
+    fx = [s.ticker for s in get_yaml_config().universe.symbols if s.asset_class.value == "FX"]
+    assert cli.main(["ingest-all", "1d", "--asset-class", "FX", *window]) == 0
+    captured = capsys.readouterr()
+    out = json.loads(captured.out)
+    assert out == {"timeframe": "1d", "succeeded": fx, "failed": {}}
+    assert f"[1/{len(fx)}] {fx[0]}: SUCCEEDED" in captured.err
+
+
+def test_cli_ingest_all_reports_failures(
+    clean_db: str,
+    fake_registry: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def flaky(job_type: str, params: dict[str, Any]) -> dict[str, Any]:
+        bad = params["symbol"] == "AAPL"
+        return {"status": "FAILED" if bad else "SUCCEEDED", "error": "boom" if bad else None}
+
+    monkeypatch.setattr(cli, "run_inline", flaky)
+    assert cli.main(["ingest-all", "--asset-class", "STOCK"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["failed"] == {"AAPL": "boom"}
+    assert "AAPL" not in out["succeeded"]
+    assert "MSFT" in out["succeeded"]
+
+
 def test_ensure_admin_resets_changed_password(clean_db: str) -> None:
     from app.services.users import ensure_admin
 
