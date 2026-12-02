@@ -1,5 +1,5 @@
 // Pure builders for Plotly figures (unit-tested without a browser).
-import type { Bar, EquityPoint, IndicatorRow, PriceLevel } from "../api/types";
+import type { Bar, EquityPoint, IndicatorRow, PriceLevel, SweepSetup } from "../api/types";
 
 export interface Trace {
   type: string;
@@ -13,6 +13,8 @@ export interface Trace {
   close?: number[];
   mode?: string;
   line?: Record<string, unknown>;
+  marker?: Record<string, unknown>;
+  text?: string[];
   yaxis?: string;
   fill?: string;
   colorscale?: string;
@@ -120,4 +122,33 @@ export function scoreFigure(components: { agent: string; contribution: number }[
     data: [{ type: "bar", x: components.map((c) => c.agent), y: components.map((c) => c.contribution), name: "contribution" }],
     layout: { margin: { l: 50, r: 20, t: 10, b: 40 }, yaxis: { title: { text: "Score contribution" } }, height: 240 },
   };
+}
+
+/** Candles with the sweep: range (external liquidity), swept wick, entry, stop and target. */
+export function sweepFigure(bars: Bar[], s: SweepSetup): Figure {
+  const fig = candleFigure(bars);
+  const hline = (y: number, color: string, dash: string, width = 1.5): Shape => ({
+    type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: y, y1: y, line: { color, width, dash },
+  });
+  const levels: [string, number, string, string][] = [
+    ["Range high (buyside liquidity)", s.range_high, "#d62728", "dash"],
+    ["Range low (sellside liquidity)", s.range_low, "#2ca02c", "dash"],
+    ["Entry", s.entry, "#1f77b4", "solid"],
+    ["Stop", s.stop, "#d62728", "solid"],
+    ["Target", s.target, "#2ca02c", "solid"],
+  ];
+  fig.data.push({
+    type: "scatter", mode: "markers", name: `Sweep (${s.swept_side.toLowerCase()})`,
+    x: [s.sweep_ts], y: [s.sweep_extreme],
+    marker: { size: 12, symbol: s.direction === "LONG" ? "triangle-up" : "triangle-down", color: "#ff7f0e" },
+  });
+  fig.layout = {
+    ...fig.layout,
+    shapes: levels.map(([, y, color, dash]) => hline(y, color, dash)),
+    annotations: levels.map(([label, y, color]) => ({
+      xref: "paper", x: 1, xanchor: "right", yref: "y", y, text: `${label} ${y.toPrecision(6)}`,
+      showarrow: false, font: { size: 10, color }, bgcolor: "rgba(255,255,255,0.7)",
+    })),
+  };
+  return fig;
 }

@@ -7,6 +7,8 @@ close):
 * ``exit_long`` / ``exit_short``: close an open position of that direction
 * ``stop_distance``: protective stop distance in price units for an entry on
   that bar
+* ``target_distance`` (optional): take-profit distance in price units for an
+  entry on that bar; NaN or absent means no fixed target
 
 Signals only use data up to and including the bar they are on. The engine
 fills them at the next bar's open.
@@ -17,17 +19,20 @@ from __future__ import annotations
 import hashlib
 import inspect
 import itertools
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, ClassVar
 
 import numpy as np
+import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.agents.technical import indicators as ind
 from app.agents.technical.indicators import FloatArray
+from app.core.timeutil import NEW_YORK
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +53,7 @@ class Signals:
     exit_long: NDArray[np.bool_]
     exit_short: NDArray[np.bool_]
     stop_distance: FloatArray
+    target_distance: FloatArray | None = None
 
 
 class StrategyParams(BaseModel):
@@ -366,6 +372,187 @@ class BollingerReversion(Strategy):
         return Signals(entry, exit_long, exit_short, self._stops(data, params))
 
 
+# ----------------------------------------------------------------- liquidity sweeps
+
+
+@dataclass(frozen=True, slots=True)
+class LiquidityLevels:
+    """External liquidity per bar, known at that bar's open (built from earlier bars only).
+
+    ``buyside`` / ``sellside``: the level above / below price where stops rest.
+    ``*_intact``: no earlier close beyond the level since it formed, so the
+    liquidity is still resting there. ``valid``: the range is wide enough to trade.
+    """
+
+    buyside: FloatArray
+    sellside: FloatArray
+    buyside_intact: NDArray[np.bool_]
+    sellside_intact: NDArray[np.bool_]
+    valid: NDArray[np.bool_]
+    atr: FloatArray
+
+
+class SweepParamsBase(StrategyParams):
+    atr_buffer: float = Field(default=0.25, ge=0, description="stop beyond the sweep wick, in ATRs")
+    target_frac: float = Field(
+        default=1.0,
+        gt=0,
+        le=1,
+        description="1 = opposite external liquidity, 0.5 = range midpoint (equilibrium)",
+    )
+    min_rr: float = Field(default=1.5, ge=0, description="skip sweeps whose target/stop is lower")
+
+
+class LiquiditySweepParams(SweepParamsBase):
+    swing: int = Field(default=3, ge=1, description="bars on each side that confirm a swing point")
+    range_period: int = Field(default=60, ge=5, description="bars that define the trading range")
+    min_range_atr: float = Field(default=3.0, ge=0, description="minimum range height in ATRs")
+
+
+class SessionSweepParams(SweepParamsBase):
+    min_range_atr: float = Field(default=0.5, ge=0, description="minimum session range in ATRs")
+
+
+class SweepStrategy(Strategy):
+    """Shared sweep logic; subclasses define where the external liquidity sits.
+
+    A sweep is a bar that trades beyond an intact external level and closes back
+    inside it: a run on the stops resting there that failed. Trade the reversal:
+    entry at the next open, stop beyond the sweep wick plus a small ATR buffer,
+    take-profit at the liquidity on the other side of the range.
+    """
+
+    @abstractmethod
+    def liquidity(self, data: PriceData, params: StrategyParams) -> LiquidityLevels:
+        """External liquidity levels for every bar."""
+
+    def generate_signals(self, data: PriceData, params: StrategyParams) -> Signals:
+        assert isinstance(params, SweepParamsBase)
+        lv = self.liquidity(data, params)
+        h, low, c = data.high, data.low, data.close
+        with np.errstate(invalid="ignore"):
+            short = lv.valid & lv.buyside_intact & (h > lv.buyside) & (c < lv.buyside)
+            long_ = lv.valid & lv.sellside_intact & (low < lv.sellside) & (c > lv.sellside)
+        both = short & long_
+        short, long_ = short & ~both, long_ & ~both
+        height = lv.buyside - lv.sellside
+        buffer = params.atr_buffer * lv.atr
+        stop = np.full(len(data), np.nan)
+        target = np.full(len(data), np.nan)
+        stop[short] = (h - c + buffer)[short]
+        stop[long_] = (c - low + buffer)[long_]
+        keep = 1.0 - params.target_frac
+        target[short] = (c - (lv.sellside + keep * height))[short]
+        target[long_] = ((lv.buyside - keep * height) - c)[long_]
+        with np.errstate(invalid="ignore"):
+            ok = (target > 0) & (stop > 0) & (target >= params.min_rr * stop)
+        entry, exit_long, exit_short = _empty(len(data))
+        entry[long_ & ok] = 1
+        if params.allow_short:
+            entry[short & ok] = -1
+        # A sweep against an open position is the market taking the other side's liquidity.
+        exit_long[short] = True
+        exit_short[long_] = True
+        return Signals(entry, exit_long, exit_short, stop, target)
+
+
+def _confirmed_pivots(
+    high: FloatArray, low: FloatArray, swing: int
+) -> tuple[FloatArray, FloatArray]:
+    """Swing highs/lows placed on the bar that confirms them (``swing`` bars after the pivot)."""
+    n = len(high)
+    ph, pl = np.full(n, np.nan), np.full(n, np.nan)
+    width = 2 * swing + 1
+    if n >= width:
+        hw = np.lib.stride_tricks.sliding_window_view(high, width)
+        lw = np.lib.stride_tricks.sliding_window_view(low, width)
+        top = np.flatnonzero(hw.argmax(axis=1) == swing)
+        bottom = np.flatnonzero(lw.argmin(axis=1) == swing)
+        ph[top + 2 * swing] = high[top + swing]
+        pl[bottom + 2 * swing] = low[bottom + swing]
+    return ph, pl
+
+
+def _prior(x: FloatArray, n: int, how: str) -> FloatArray:
+    """Rolling max/min over the ``n`` bars before each bar (NaNs ignored)."""
+    roll = pd.Series(x).rolling(n, min_periods=1)
+    out = (roll.max() if how == "max" else roll.min()).shift(1)
+    return out.to_numpy(dtype=np.float64)
+
+
+class LiquiditySweep(SweepStrategy):
+    name = "liquidity_sweep"
+    version = "1.0.0"
+    description = (
+        "Trading range = highest confirmed swing high and lowest confirmed swing low of the "
+        "last N bars (external liquidity). Fade a sweep: a wick beyond an intact range "
+        "boundary that closes back inside. Stop beyond the wick; target the opposite "
+        "boundary (or the midpoint)."
+    )
+    Params = LiquiditySweepParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "range_period": [40, 80],
+        "swing": [2, 3],
+        "target_frac": [0.5, 1.0],
+    }
+
+    def liquidity(self, data: PriceData, params: StrategyParams) -> LiquidityLevels:
+        assert isinstance(params, LiquiditySweepParams)
+        ph, pl = _confirmed_pivots(data.high, data.low, params.swing)
+        buyside = _prior(ph, params.range_period, "max")
+        sellside = _prior(pl, params.range_period, "min")
+        max_close = _prior(data.close, params.range_period, "max")
+        min_close = _prior(data.close, params.range_period, "min")
+        atr = ind.atr(data.high, data.low, data.close, params.atr_period)
+        with np.errstate(invalid="ignore"):
+            valid = (buyside - sellside) >= params.min_range_atr * atr
+            return LiquidityLevels(
+                buyside, sellside, max_close <= buyside, min_close >= sellside, valid, atr
+            )
+
+
+class SessionSweep(SweepStrategy):
+    name = "session_sweep"
+    version = "1.0.0"
+    description = (
+        "External liquidity = the previous New York trading day's high and low. Fade a "
+        "sweep of either that closes back inside; stop beyond the wick; target the other "
+        "side of the previous day's range (or its midpoint). Meant for 1h/4h bars."
+    )
+    Params = SessionSweepParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "atr_buffer": [0.1, 0.25],
+        "target_frac": [0.5, 1.0],
+    }
+
+    def liquidity(self, data: PriceData, params: StrategyParams) -> LiquidityLevels:
+        assert isinstance(params, SessionSweepParams)
+        n = len(data)
+        days = [t.astimezone(NEW_YORK).date() for t in data.ts]
+        buyside, sellside = np.full(n, np.nan), np.full(n, np.nan)
+        b_ok, s_ok = np.zeros(n, dtype=np.bool_), np.zeros(n, dtype=np.bool_)
+        prev_hi = prev_lo = math.nan
+        day_hi = day_lo = math.nan
+        max_c = min_c = math.nan  # closes so far today, before the current bar
+        for i in range(n):
+            if i == 0 or days[i] != days[i - 1]:
+                prev_hi, prev_lo = day_hi, day_lo
+                day_hi, day_lo = data.high[i], data.low[i]
+                max_c = min_c = math.nan
+            else:
+                day_hi, day_lo = max(day_hi, data.high[i]), min(day_lo, data.low[i])
+            buyside[i], sellside[i] = prev_hi, prev_lo
+            b_ok[i] = not (max_c > prev_hi)  # NaN comparisons are False -> intact
+            s_ok[i] = not (min_c < prev_lo)
+            c = float(data.close[i])
+            max_c = c if math.isnan(max_c) else max(max_c, c)
+            min_c = c if math.isnan(min_c) else min(min_c, c)
+        atr = ind.atr(data.high, data.low, data.close, params.atr_period)
+        with np.errstate(invalid="ignore"):
+            valid = (buyside - sellside) >= params.min_range_atr * atr
+        return LiquidityLevels(buyside, sellside, b_ok, s_ok, valid, atr)
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     s.name: s
     for s in (
@@ -375,6 +562,8 @@ STRATEGIES: dict[str, type[Strategy]] = {
         TrendPullback,
         MacdTrend,
         BollingerReversion,
+        LiquiditySweep,
+        SessionSweep,
     )
 }
 

@@ -12,7 +12,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api.v1 import analysis, auth, backtests, decisions, jobs, market_data, news, risk
+from app.api.v1 import analysis, auth, backtests, decisions, jobs, market_data, news, risk, setups
 from app.core.config import get_settings, get_yaml_config
 from app.core.db import make_engine, make_sessionmaker
 from app.core.logging import configure_logging
@@ -112,6 +112,7 @@ def create_app(dispatcher: JobDispatcher | None = None) -> FastAPI:
     v1.include_router(decisions.forecasts_router)
     v1.include_router(decisions.router)
     v1.include_router(jobs.router)
+    v1.include_router(setups.router)
     app.include_router(v1)
     return app
 

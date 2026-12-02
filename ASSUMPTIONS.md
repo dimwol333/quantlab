@@ -366,3 +366,30 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   passed, then holdout Sharpe. A symbol without usable data is reported once and
   skipped. Celery's Redis visibility timeout is 12 h so a long scan is not delivered
   twice.
+- **A-129 Take-profit targets in the backtest engine.** Strategies may set a target
+  distance per entry. Targets are checked intrabar after the stop; if one bar
+  touches both, the stop is assumed (OHLC bars do not say which came first). Like
+  stops, the distance is applied from the actual fill (next open).
+- **A-130 Liquidity sweeps, translated from a discretionary video into rules.**
+  `liquidity_sweep`: the trading range is the highest confirmed swing high and the
+  lowest confirmed swing low (pivots confirmed `swing` bars later, so no look-ahead)
+  of the last `range_period` bars; those are the external buyside/sellside
+  liquidity. A sweep is a bar whose wick goes beyond an *intact* boundary (no close
+  beyond it inside the window) and closes back inside, in a range at least
+  `min_range_atr` ATRs tall. Trade the reversal at the next open; stop beyond the
+  wick plus `atr_buffer` ATRs; target the opposite boundary (`target_frac` 1) or the
+  midpoint/equilibrium (0.5); skip it if target < `min_rr` (1.5) x stop.
+  `session_sweep`: the same with the previous New York trading day's high/low as
+  the external liquidity (the video's session highs/lows).
+  Approximations: the "higher-timeframe range" is a longer lookback on the same
+  bars; Asia/London session levels are replaced by the previous New York day
+  (stocks have no Asia session, and intraday FX needs OANDA).
+  Not modelled: the 50% Fibonacci / break-of-structure validity test, internal
+  liquidity, fair value gaps and inverse FVGs, inducement and "shift in delivery".
+- **A-131 Live sweep setups** (`GET /setups/sweeps`, Liquidity Setups page) run a
+  sweep strategy on the latest 400 raw (unadjusted, broker-comparable) bars per
+  symbol, using the parameters of that symbol's latest backtest of the strategy
+  (defaults if never tested), and report the most recent sweep in the last N bars
+  with absolute entry (next open), stop, target, R:R, status (pending, active,
+  target hit, stopped) and the backtest status, so an untested or rejected setup
+  is labelled as such.

@@ -7,6 +7,10 @@ Realism rules:
   and on stop exits.
 * Stops are checked intrabar from the entry bar on. A long is stopped when the
   low <= stop, at ``min(open, stop)`` (gaps fill at the open); shorts mirror.
+* Optional take-profit targets (``Signals.target_distance``) are checked
+  intrabar after the stop: a long exits at ``max(open, target)`` when the high
+  reaches it (exit reason TARGET). If one bar touches both, the stop is assumed
+  to have filled first (the conservative reading of an OHLC bar).
 * Commission per side = max(min_commission, per_unit x units), in quote
   currency.
 * FX swap: each New York 17:00 rollover a position is held through costs
@@ -23,6 +27,7 @@ bar's close (exit reason END).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -100,6 +105,7 @@ class Trade:
     risk_amount: float
     equity_at_entry: float
     exit_reason: str
+    target_price: float = math.nan  # NaN: no fixed take-profit
 
     @property
     def r_multiple(self) -> float:
@@ -140,11 +146,13 @@ def simulate(
     q2a = quote_to_account.tolist()
     entry_sig = sig.entry.tolist()
     xl, xs, sd = sig.exit_long.tolist(), sig.exit_short.tolist(), sig.stop_distance.tolist()
+    td = sig.target_distance.tolist() if sig.target_distance is not None else [math.nan] * len(c)
 
     cash = initial_equity
     pos = 0  # +1 long, -1 short
     units = 0
     entry_px = stop = risk_amt = eq_entry = 0.0
+    target = math.nan
     entry_i = 0
     costs_open = 0.0
     trades: list[Trade] = []
@@ -153,6 +161,7 @@ def simulate(
     pending_exit = False
     pending_entry = 0
     pending_stop = 0.0
+    pending_target = math.nan
     last_equity = cash
 
     def close(i: int, price: float, reason: str) -> None:
@@ -177,6 +186,7 @@ def simulate(
                 risk_amt,
                 eq_entry,
                 reason,
+                target,
             )
         )
         pos, units, costs_open = 0, 0, 0.0
@@ -195,6 +205,7 @@ def simulate(
                 if n > 0:
                     pos, units, entry_px, entry_i = pending_entry, n, raw, t
                     stop = raw - pos * pending_stop
+                    target = raw + pos * pending_target  # NaN when there is no target
                     risk_amt = pending_stop * n * q2a[t]
                     eq_entry = last_equity
                     commission = cost.commission(n) * q2a[t]
@@ -202,11 +213,15 @@ def simulate(
                     costs_open = commission
         pending_exit, pending_entry = False, 0
 
-        # 2) intrabar stop
+        # 2) intrabar stop, then target (if both are touched in one bar, assume the stop)
         if pos == 1 and lo[t] <= stop:
             close(t, min(o[t], stop), "STOP")
         elif pos == -1 and h[t] >= stop:
             close(t, max(o[t], stop), "STOP")
+        elif pos == 1 and h[t] >= target:
+            close(t, max(o[t], target), "TARGET")
+        elif pos == -1 and lo[t] <= target:
+            close(t, min(o[t], target), "TARGET")
 
         # 3) swap for positions held through a rollover
         if pos and rollovers[t] and t > entry_i:
@@ -229,6 +244,7 @@ def simulate(
                 pending_exit = True
             if want and stop_ok and (pos == 0 or (pending_exit and want == -pos)):
                 pending_entry, pending_stop = want, sd[t]
+                pending_target = td[t] if td[t] == td[t] and td[t] > 0 else math.nan
 
     if pos:
         close(end, c[end], "END")

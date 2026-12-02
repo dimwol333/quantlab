@@ -25,6 +25,7 @@ import type {
   RunOut,
   SeriesInfo,
   StrategyOut,
+  SweepSetup,
   SymbolOut,
   TechnicalOutput,
   Timeframe,
@@ -51,14 +52,14 @@ export const useEconomicEvents = (start: string, end: string) =>
     queryFn: () => api.get<Page<EconomicEvent>>(`${V1}/market-data/economic-events`, { start, end, impact: "HIGH", limit: 50 }),
   });
 
-export const useBars = (symbol: string | undefined, timeframe: Timeframe, limit = 300) =>
+export const useBars = (symbol: string | undefined, timeframe: Timeframe, limit = 300, adjusted = true) =>
   useQuery({
-    queryKey: ["bars", symbol, timeframe, limit],
+    queryKey: ["bars", symbol, timeframe, limit, adjusted],
     enabled: Boolean(symbol),
     queryFn: async () => {
-      const first = await api.get<Page<Bar>>(`${V1}/market-data/ohlcv`, { symbol, timeframe, limit: 1, adjusted: true });
+      const first = await api.get<Page<Bar>>(`${V1}/market-data/ohlcv`, { symbol, timeframe, limit: 1, adjusted });
       const offset = Math.max(0, first.total - limit);
-      return api.get<Page<Bar>>(`${V1}/market-data/ohlcv`, { symbol, timeframe, limit, offset, adjusted: true });
+      return api.get<Page<Bar>>(`${V1}/market-data/ohlcv`, { symbol, timeframe, limit, offset, adjusted });
     },
   });
 
@@ -144,6 +145,12 @@ export const useLeaderboard = (
     queryKey: ["leaderboard", filters],
     queryFn: () => api.get<LeaderboardEntry[]>(`${V1}/backtests/leaderboard`, filters),
     refetchInterval: refetchMs,
+  });
+
+export const useSweepSetups = (filters: { strategy: string; timeframe: string; asset_class?: string; within: number }) =>
+  useQuery({
+    queryKey: ["sweeps", filters],
+    queryFn: () => api.get<SweepSetup[]>(`${V1}/setups/sweeps`, filters),
   });
 
 export const useBacktest = (id: string | undefined) =>

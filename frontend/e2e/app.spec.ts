@@ -114,6 +114,18 @@ test("market scan backtests every strategy and ranks the results", async ({ page
   // Only EUR_USD has (synthetic) bars; the other pairs are reported as data errors.
   await expect(page.getByTestId("scan-status")).toContainText("SUCCEEDED", { timeout: 240_000 });
   const board = page.getByTestId("leaderboard");
-  await expect(board.getByRole("row")).toHaveCount(7); // header + 6 strategies
+  await expect(board.getByRole("row")).toHaveCount(9); // header + 8 strategies
   await expect(board.getByRole("cell", { name: "EUR_USD" }).first()).toBeVisible();
+});
+
+test("liquidity setups list recent sweeps and chart them", async ({ page }) => {
+  await page.getByRole("link", { name: "Liquidity Setups" }).click();
+  await page.getByLabel("within").selectOption("50");
+  const table = page.getByTestId("sweeps");
+  const empty = page.getByText(/No sweeps in the last 50 bars/);
+  await expect(table.or(empty)).toBeVisible({ timeout: 30_000 });
+  if (await table.isVisible()) {
+    await expect(table.getByRole("row").nth(1)).toContainText(/LONG|SHORT/);
+    await expect(page.getByTestId("sweep-chart").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
+  }
 });

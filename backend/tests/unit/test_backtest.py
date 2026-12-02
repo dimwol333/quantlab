@@ -18,10 +18,12 @@ from app.agents.strategy.strategies import (
     STRATEGIES,
     BollingerReversion,
     DonchianBreakout,
+    LiquiditySweep,
     MacdTrend,
     MaCrossoverAtr,
     PriceData,
     RsiMeanReversion,
+    SessionSweep,
     Signals,
     TrendPullback,
     get_strategy,
@@ -111,6 +113,40 @@ def test_gap_through_stop_fills_at_open_and_short_side() -> None:
     assert t.exit_price == 13.0
     assert t.exit_reason == "STOP"
     assert t.r_multiple == pytest.approx(-3.0)
+
+
+def with_target(s: Signals, target: float) -> Signals:
+    return Signals(
+        s.entry, s.exit_long, s.exit_short, s.stop_distance, np.full(len(s.entry), target)
+    )
+
+
+def test_take_profit_target_exits_intrabar() -> None:
+    # long at bar 2 open 11, stop 9, target 12: bar 2's high reaches 12
+    (t,) = run(D1, with_target(signals(6, {1: 1}, 2.0), 1.0)).trades
+    assert (t.entry_index, t.exit_index, t.exit_price, t.exit_reason) == (2, 2, 12.0, "TARGET")
+    assert t.r_multiple == pytest.approx(0.5)
+
+    # short: a gap below the target fills at the (better) open
+    d = data(
+        o=[10, 10, 10, 8.5],
+        h=[10.2, 10.2, 10.3, 8.8],
+        lo=[9.8, 9.8, 9.6, 8.2],
+        c=[10, 10, 9.9, 8.5],
+    )
+    (s,) = run(d, with_target(signals(4, {1: -1}, 1.0), 1.0)).trades
+    assert (s.exit_index, s.exit_price, s.exit_reason) == (3, 8.5, "TARGET")
+
+    # stop and target touched in the same bar: the stop is assumed first
+    wide = data(o=[10, 10, 10], h=[10.1, 10.1, 12], lo=[9.9, 9.9, 8], c=[10, 10, 10])
+    (w,) = run(wide, with_target(signals(3, {1: 1}, 1.0), 1.0)).trades
+    assert w.exit_reason == "STOP"
+
+    # NaN / non-positive targets mean no target
+    (n,) = run(D1, with_target(signals(6, {1: 1}, 2.0), float("nan"))).trades
+    assert n.exit_reason == "STOP"
+    (z,) = run(D1, with_target(signals(6, {1: 1}, 2.0), 0.0)).trades
+    assert z.exit_reason == "STOP"
 
 
 def test_exit_signal_reversal_costs_and_end() -> None:
@@ -337,6 +373,99 @@ def test_bollinger_reversion_enters_outside_and_exits_at_middle() -> None:
     assert sig.exit_long[32]
     assert np.flatnonzero(sig.entry == -1).tolist() == [33]
     assert sig.exit_short[34]
+
+
+def _oscillating(n: int = 70) -> tuple[list[float], list[float], list[float], list[float]]:
+    c = [100 + 5 * math.sin(2 * math.pi * k / 20) for k in range(n)]
+    o = [c[0], *c[:-1]]
+    h = [max(a, b) + 0.3 for a, b in zip(o, c, strict=True)]
+    lo = [min(a, b) - 0.3 for a, b in zip(o, c, strict=True)]
+    return o, h, lo, c
+
+
+def test_liquidity_sweep_fades_a_sweep_of_the_range_high() -> None:
+    o, h, lo, c = _oscillating()
+    # bar 70 wicks above the range high and closes back inside: a buyside sweep
+    o, h, lo, c = [*o, 104.0, 103.0], [*h, 106.5, 103.5], [*lo, 103.5, 102.0], [*c, 104.0, 102.5]
+    d = data(o, h, lo, c)
+    strat, p = LiquiditySweep(), LiquiditySweep.Params(range_period=40, swing=2)
+    lv = strat.liquidity(d, p)
+    i = 70
+    assert lv.buyside[i] == pytest.approx(max(h[i - 40 : i - 2]))  # highest confirmed swing high
+    assert lv.sellside[i] == pytest.approx(min(lo[i - 40 : i - 2]))
+    assert lv.valid[i]
+    assert lv.buyside_intact[i]
+    sig = strat.generate_signals(d, p)
+    assert np.flatnonzero(sig.entry).tolist() == [i]
+    assert sig.entry[i] == -1
+    assert sig.stop_distance[i] == pytest.approx(106.5 - 104.0 + 0.25 * lv.atr[i])
+    assert sig.target_distance is not None
+    assert sig.target_distance[i] == pytest.approx(104.0 - lv.sellside[i])
+    assert sig.exit_long[i]
+    half = strat.generate_signals(d, p.model_copy(update={"target_frac": 0.5}))
+    assert half.target_distance is not None
+    mid = (lv.buyside[i] + lv.sellside[i]) / 2
+    assert half.target_distance[i] == pytest.approx(104.0 - mid)
+    no_short = strat.generate_signals(d, p.model_copy(update={"allow_short": False}))
+    assert not no_short.entry.any()
+
+
+def test_liquidity_sweep_long_side_and_filters() -> None:
+    o, h, lo, c = _oscillating()
+    o, h, lo, c = [*o, 96.0], [*h, 96.5], [*lo, 93.5], [*c, 96.0]
+    d = data(o, h, lo, c)
+    p = LiquiditySweep.Params(range_period=40, swing=2)
+    sig = LiquiditySweep().generate_signals(d, p)
+    assert sig.entry[70] == 1
+    assert sig.exit_short[70]
+    # a close beyond the level earlier in the range means the liquidity is gone
+    o2, h2, lo2, c2 = _oscillating()
+    c2[60] = 93.0
+    lo2[60] = 92.8
+    o2, h2, lo2, c2 = [*o2, 96.0], [*h2, 96.5], [*lo2, 93.5], [*c2, 96.0]
+    assert not LiquiditySweep().generate_signals(data(o2, h2, lo2, c2), p).entry[70]
+    # a range narrower than min_range_atr x ATR is not traded
+    wide = p.model_copy(update={"min_range_atr": 50.0})
+    assert not LiquiditySweep().generate_signals(d, wide).entry.any()
+    # reward below min_rr x risk is skipped
+    picky = p.model_copy(update={"min_rr": 100.0})
+    assert not LiquiditySweep().generate_signals(d, picky).entry.any()
+
+
+def test_session_sweep_uses_the_previous_new_york_day() -> None:
+    def bars(
+        day: int, hl: list[tuple[float, float, float]]
+    ) -> list[tuple[datetime, float, float, float]]:
+        # 14:00 UTC onwards = New York morning, same New York date
+        return [
+            (datetime(2024, 6, day, 14 + k, tzinfo=UTC), hi, lw, cl)
+            for k, (hi, lw, cl) in enumerate(hl)
+        ]
+
+    day1 = bars(
+        3,
+        [(101.0, 100.0, 100.5), (102.2, 100.4, 101.8), (101.9, 99.8, 100.2), (101.0, 100.0, 100.8)],
+    )
+    day2 = bars(4, [(101.2, 100.6, 101.0), (102.6, 100.9, 101.8), (101.9, 100.5, 100.7)])
+    rows = day1 + day2
+    ts = [r[0] for r in rows]
+    cl = np.array([r[3] for r in rows])
+    op = np.concatenate([[cl[0]], cl[:-1]])
+    d = PriceData(ts, op, np.array([r[1] for r in rows]), np.array([r[2] for r in rows]), cl)
+    p = SessionSweep.Params(atr_period=3)
+    strat = SessionSweep()
+    lv = strat.liquidity(d, p)
+    assert np.isnan(lv.buyside[:4]).all()  # no previous day yet
+    assert (lv.buyside[4], lv.sellside[4]) == (102.2, 99.8)
+    sig = strat.generate_signals(d, p)
+    assert np.flatnonzero(sig.entry).tolist() == [5]
+    assert sig.entry[5] == -1
+    assert sig.target_distance is not None
+    assert sig.target_distance[5] == pytest.approx(101.8 - 99.8)
+    # a close above the previous high earlier today: that liquidity was already taken
+    broken = PriceData(ts, op, d.high, d.low, cl.copy())
+    broken.close[4] = 102.4
+    assert not strat.generate_signals(broken, p).entry[5]
 
 
 def test_combinations_skip_invalid_and_hash() -> None:

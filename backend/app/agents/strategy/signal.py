@@ -13,6 +13,7 @@ Only data up to ``as_of`` is used.
 
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import datetime
 from typing import Any
@@ -62,6 +63,9 @@ class SignalOutput(AgentOutput):
     age_bars: int | None
     signal_bar_ts: datetime | None
     stop_distance: float | None
+    target_distance: float | None = Field(
+        default=None, description="Take-profit distance for strategies with fixed targets"
+    )
     reference_price: float
     last_bar_ts: datetime
     reasoning: list[str]
@@ -101,12 +105,15 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
         open_trade = sim.trades[-1] if sim.trades and sim.trades[-1].exit_reason == "END" else None
         want = int(sig.entry[last])
         stop = float(sig.stop_distance[last])
+        target = float(sig.target_distance[last]) if sig.target_distance is not None else math.nan
         direction, state, age, bar_ts, stop_d = "NONE", "NONE", None, None, None
+        target_d: float | None = None
         reasoning: list[str] = []
         reversing = open_trade is not None and want == -open_trade.direction
         if want and np.isfinite(stop) and stop > 0 and (open_trade is None or reversing):
             direction = "LONG" if want > 0 else "SHORT"
             state, age, bar_ts, stop_d = "FRESH", 0, snap.ts[last], stop
+            target_d = target if math.isfinite(target) and target > 0 else None
             reasoning.append(
                 f"{inp.strategy} signalled {direction} on the {snap.ts[last]:%Y-%m-%d %H:%M}Z "
                 f"close; fills at the next open"
@@ -116,6 +123,8 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             sig_bar = open_trade.entry_index - 1
             state, age, bar_ts = "ACTIVE", last - sig_bar, snap.ts[sig_bar]
             stop_d = abs(open_trade.entry_price - open_trade.stop_price)
+            if math.isfinite(open_trade.target_price):
+                target_d = abs(open_trade.target_price - open_trade.entry_price)
             reasoning.append(
                 f"{inp.strategy} {direction} position open since signal bar "
                 f"{bar_ts:%Y-%m-%d %H:%M}Z ({age} bars ago), stop {open_trade.stop_price:.6g}"
@@ -144,6 +153,7 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             age_bars=age,
             signal_bar_ts=bar_ts,
             stop_distance=stop_d,
+            target_distance=target_d,
             reference_price=float(snap.close[last]),
             last_bar_ts=snap.ts[last],
             reasoning=reasoning,

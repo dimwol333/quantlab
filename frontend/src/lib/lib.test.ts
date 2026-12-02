@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError, buildUrl, configureClient, login, request } from "../api/client";
 import type { Bar, PriceLevel } from "../api/types";
-import { candleFigure, equityFigure, heatmapFigure, levelShapes, scoreFigure } from "./charts";
+import { sweep } from "../fixtures";
+import { candleFigure, equityFigure, heatmapFigure, levelShapes, scoreFigure, sweepFigure } from "./charts";
 import { biasClass, dateTime, day, money, num, pct, price, signed } from "./format";
 import { mockFetch } from "../test-utils";
 
@@ -53,6 +54,19 @@ describe("charts", () => {
     expect(shapes.map((s) => [s.y0, s.line.color])).toEqual([[9, "#2ca02c"], [12, "#d62728"]]);
     expect(levelShapes([], [])).toEqual([]);
     expect(candleFigure([]).data[0]?.name).toBe("price");
+  });
+
+  it("marks the sweep, range, entry, stop and target", () => {
+    const fig = sweepFigure([bar("2024-06-04T00:00:00Z", 1.09)], sweep);
+    expect(fig.data.map((d) => d.type)).toEqual(["candlestick", "scatter"]);
+    expect(fig.data[1]?.y).toEqual([1.0935]);
+    expect(fig.data[1]?.marker?.["symbol"]).toBe("triangle-down");
+    const shapes = fig.layout["shapes"] as { y0: number }[];
+    expect(shapes.map((s) => s.y0)).toEqual([1.0912, 1.0701, 1.0895, 1.0941, 1.0701]);
+    const notes = fig.layout["annotations"] as { text: string }[];
+    expect(notes[3]?.text).toBe("Stop 1.09410");
+    const up = sweepFigure([], { ...sweep, direction: "LONG" });
+    expect(up.data[1]?.marker?.["symbol"]).toBe("triangle-up");
   });
 
   it("builds equity, heatmap and score figures", () => {

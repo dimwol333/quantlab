@@ -94,7 +94,8 @@ sentiment agents), News Center (every item links to its source), Strategy Lab (c
 a parameter grid and run a backtest job), Backtesting Dashboard (checks, IS/holdout
 metrics, equity and drawdown, walk-forward, Monte Carlo, DSR, sensitivity heatmap,
 regimes, trade log), Market Scan (backtest every strategy on every symbol for a
-timeframe and rank the results), Portfolio Risk Monitor (paper portfolios, Agent 7
+timeframe and rank the results), Liquidity Setups (recent liquidity sweeps on every
+symbol with entry, stop, target and a chart of the range and the sweep), Portfolio Risk Monitor (paper portfolios, Agent 7
 sizing and limits) and Trade Recommendations (pipeline runs on 1d/4h/1h, score
 breakdown, gates, full reasoning, replay).
 
@@ -104,7 +105,9 @@ it; otherwise it follows the technical bias and is labelled *unvalidated, for st
 The action (LONG/SHORT/WATCHLIST/HOLD) is still decided by the gates.
 
 Strategies: `ma_crossover_atr`, `rsi_mean_reversion`, `donchian_breakout`,
-`trend_pullback`, `macd_trend`, `bollinger_reversion`. Stocks have 1h/4h history for
+`trend_pullback`, `macd_trend`, `bollinger_reversion`, `liquidity_sweep` and
+`session_sweep` (fade a sweep of the trading range's or the previous day's
+high/low; take-profit at the opposite liquidity; see ASSUMPTIONS A-130). Stocks have 1h/4h history for
 about the last two years (`ingest-all 4h --asset-class STOCK`); intraday FX needs OANDA.
 Nothing in the UI can place an order.
 

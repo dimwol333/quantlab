@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -145,3 +146,40 @@ def test_signal_states() -> None:
         SignalAgent().run(sinp(ssnap([1.0, 2.0])), ssnap([1.0, 2.0]))
     with pytest.raises(ValueError, match="after as_of"):
         SignalAgent().run(sinp(fresh).model_copy(update={"as_of": fresh.ts[0]}), fresh)
+
+
+def test_sweep_signal_carries_its_take_profit_target() -> None:
+    c = [100 + 5 * math.sin(2 * math.pi * k / 20) for k in range(70)]
+    o = [c[0], *c[:-1]]
+    h = [max(a, b) + 0.3 for a, b in zip(o, c, strict=True)]
+    lo = [min(a, b) - 0.3 for a, b in zip(o, c, strict=True)]
+
+    def snap(extra: list[tuple[float, float, float, float]]) -> SignalSnapshot:
+        rows = list(zip(o, h, lo, c, strict=True)) + extra
+        return SignalSnapshot(
+            ts=[T0 + timedelta(days=i) for i in range(len(rows))],
+            open=[r[0] for r in rows],
+            high=[r[1] for r in rows],
+            low=[r[2] for r in rows],
+            close=[r[3] for r in rows],
+        )
+
+    sweep = (104.0, 106.5, 103.5, 104.0)  # buyside sweep: short
+    params = {"range_period": 40, "swing": 2}
+    fresh = snap([sweep])
+    inp = sinp(fresh).model_copy(update={"strategy": "liquidity_sweep", "params": params})
+    out = SignalAgent().run(inp, fresh)
+    assert (out.direction, out.state) == ("SHORT", "FRESH")
+    assert out.target_distance is not None
+    assert out.target_distance > out.stop_distance  # type: ignore[operator]
+
+    active = snap([sweep, (103.8, 104.2, 102.9, 103.0)])
+    inp = sinp(active).model_copy(update={"strategy": "liquidity_sweep", "params": params})
+    out2 = SignalAgent().run(inp, active)
+    assert (out2.direction, out2.state) == ("SHORT", "ACTIVE")
+    # like the stop, the target distance is applied from the fill price
+    assert out2.target_distance == pytest.approx(out.target_distance)
+
+    # strategies without fixed targets leave it empty
+    base = ssnap([10.0] * 12 + [12.0])
+    assert SignalAgent().run(sinp(base), base).target_distance is None

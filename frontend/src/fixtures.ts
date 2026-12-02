@@ -1,7 +1,7 @@
 // Typed API fixtures for unit tests.
 import type {
   ArticleOut, Bar, BacktestDetail, ForecastOutput, FundamentalOutput, Metrics, NewsSentimentOutput, Portfolio,
-  Recommendation, RiskOutput, RunOut, StrategyOut, TechnicalOutput,
+  Recommendation, RiskOutput, RunOut, StrategyOut, SweepSetup, TechnicalOutput,
 } from "./api/types";
 
 export const run = <T,>(output: T): RunOut<T> => ({ agent_run_id: "run-1", output });
@@ -114,4 +114,12 @@ export const risk: RiskOutput = {
   take_profit_targets: [{ label: "TP1", price: "1.1000", r_multiple: 1.5 }], risk_reward_ratio: 1.5,
   limit_checks: [{ name: "max_risk_per_trade", passed: true, value: 0.01, limit: 0.01, detail: "1% of equity" }],
   drawdown_breached: false, approved: true, reasoning: ["Stop at 2 × ATR."],
+};
+
+export const sweep: SweepSetup = {
+  symbol: "EUR_USD", asset_class: "FX", strategy: "liquidity_sweep", timeframe: "1d", params: {},
+  backtest_status: "NOT_TESTED", backtest_id: null, direction: "SHORT", sweep_ts: "2024-06-04T00:00:00Z",
+  swept_side: "BUYSIDE", swept_level: 1.0912, range_high: 1.0912, range_low: 1.0701, sweep_extreme: 1.0935,
+  entry: 1.0895, entry_basis: "next open", filled_at: "2024-06-05T00:00:00Z", stop: 1.0941, target: 1.0701,
+  risk_reward: 4.2, status: "ACTIVE", bars_ago: 1, last_close: 1.082,
 };

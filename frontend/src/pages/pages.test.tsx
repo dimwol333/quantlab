@@ -294,6 +294,46 @@ describe("market scan", () => {
   });
 });
 
+describe("liquidity setups", () => {
+  it("lists sweeps with levels and charts the selected one", async () => {
+    const fetchMock = mockFetch({
+      [`GET ${V1}/setups/sweeps`]: (url: URL) => ({
+        body: url.searchParams.get("strategy") === "session_sweep" ? [] : [
+          fx.sweep,
+          { ...fx.sweep, symbol: "AAPL", asset_class: "STOCK", direction: "LONG", swept_side: "SELLSIDE",
+            status: "PENDING", filled_at: null, backtest_status: "REJECTED", backtest_id: "bt-9" },
+        ],
+      }),
+      [`GET ${V1}/market-data/ohlcv`]: (url: URL) => ({
+        body: url.searchParams.get("limit") === "1" ? { ...page(fx.bars.slice(0, 1)), total: 3 } : page(fx.bars),
+      }),
+    });
+    renderApp("/setups");
+    const table = await screen.findByTestId("sweeps");
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getByText("buyside 1.0912")).toBeInTheDocument();
+    expect(within(table).getByText("1.0895")).toBeInTheDocument();
+    expect(within(table).getByText("1.0895").closest("tr")).toHaveTextContent("active");
+    expect(within(table).getByText("pending (fills at next open)")).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "REJECTED" })).toHaveAttribute("href", "/backtests/bt-9");
+    expect(screen.getByText(/pending: the entry is the next bar's open/)).toBeInTheDocument();
+
+    // first row is charted by default, with a warning that it is not backtested
+    expect(await screen.findByTestId("sweep-chart")).toHaveAttribute("data-traces", "candlestick,scatter");
+    expect(screen.getByText(/has not been backtested on EUR_USD 1d/)).toBeInTheDocument();
+    const barCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/market-data/ohlcv"));
+    expect(String(barCall?.[0])).toContain("adjusted=false");
+
+    await userEvent.click(screen.getByRole("button", { name: "chart AAPL" }));
+    expect(await screen.findByText(/was REJECTED in backtesting on AAPL 1d/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("within"), "50");
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("within=50"))).toBe(true));
+    await userEvent.selectOptions(screen.getByLabelText("strategy"), "session_sweep");
+    expect(await screen.findByText(/No sweeps in the last 50 bars on 1d/)).toBeInTheDocument();
+  });
+});
+
 describe("risk monitor", () => {
   it("shows portfolios, records positions and assesses a trade", async () => {
     const fetchMock = mockFetch({

@@ -109,6 +109,7 @@ async def _signal(d: PipelineDeps, s: State, session: AsyncSession) -> None:
     s["signal"] = {
         "direction": out.direction,
         "stop_distance": out.stop_distance,
+        "target_distance": out.target_distance,
         "reference_price": out.reference_price,
     }
 
@@ -161,6 +162,9 @@ async def _risk(d: PipelineDeps, s: State, session: AsyncSession) -> None:
         beyond = [lv.price for lv in levels if (lv.price - entry) * direction.sign > 0]
         if beyond:
             target = beyond[0]
+    if sig and sig["direction"] != "NONE" and sig.get("target_distance"):
+        # Strategies with their own take-profit (e.g. liquidity sweeps) set the target.
+        target = entry + direction.sign * Decimal(repr(sig["target_distance"]))
     cfg = d.config.decision
     kwargs: dict[str, Any] = {}
     if s.get("portfolio_id") is None:

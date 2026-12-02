@@ -52,3 +52,4 @@ button.link { background: none; border: none; color: #cfd6df; text-align: left; 
 .setup th { text-align: left; font-weight: 600; width: 40%; }
 .setup.validated { border-left: 4px solid #2e9e57; padding-left: 0.75rem; }
 .setup.unvalidated { border-left: 4px solid #f0a020; padding-left: 0.75rem; }
+tr.selected { background: #eef4fb; }

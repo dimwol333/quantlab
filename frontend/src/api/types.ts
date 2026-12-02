@@ -275,6 +275,32 @@ export interface LeaderboardEntry {
   created_at: string;
 }
 
+export interface SweepSetup {
+  symbol: string;
+  asset_class: AssetClass;
+  strategy: string;
+  timeframe: Timeframe;
+  params: Record<string, unknown>;
+  backtest_status: "VALIDATED" | "REJECTED" | "NOT_TESTED";
+  backtest_id: string | null;
+  direction: "LONG" | "SHORT";
+  sweep_ts: string;
+  swept_side: "BUYSIDE" | "SELLSIDE";
+  swept_level: number;
+  range_high: number;
+  range_low: number;
+  sweep_extreme: number;
+  entry: number;
+  entry_basis: string;
+  filled_at: string | null;
+  stop: number;
+  target: number;
+  risk_reward: number | null;
+  status: "PENDING" | "ACTIVE" | "TARGET_HIT" | "STOPPED";
+  bars_ago: number;
+  last_close: number;
+}
+
 export interface TradeOut {
   seq: number;
   segment: string;
