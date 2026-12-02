@@ -57,16 +57,22 @@ describe("charts", () => {
   });
 
   it("marks the sweep, range, entry, stop and target", () => {
-    const fig = sweepFigure([bar("2024-06-04T00:00:00Z", 1.09)], sweep);
-    expect(fig.data.map((d) => d.type)).toEqual(["candlestick", "scatter"]);
-    expect(fig.data[1]?.y).toEqual([1.0935]);
-    expect(fig.data[1]?.marker?.["symbol"]).toBe("triangle-down");
-    const shapes = fig.layout["shapes"] as { y0: number }[];
-    expect(shapes.map((s) => s.y0)).toEqual([1.0912, 1.0701, 1.0895, 1.0941, 1.0701]);
-    const notes = fig.layout["annotations"] as { text: string }[];
-    expect(notes[3]?.text).toBe("Stop 1.09410");
+    const bars = [bar("2024-06-03T00:00:00Z", 1.09), bar("2024-06-04T00:00:00Z", 1.09)];
+    const fig = sweepFigure(bars, sweep);
+    expect(fig.data.map((d) => d.mode ?? d.type)).toEqual(
+      ["candlestick", "lines", "lines", "lines", "lines", "lines", "markers"]);
+    expect(fig.data.slice(1, 6).map((d) => d.name)).toEqual([
+      "Range high (buyside liquidity) 1.0912", "Range low (sellside liquidity) 1.0701", "Target 1.0701",
+      "Entry 1.0895", "Stop 1.0941"]);
+    expect(fig.data[5]?.x).toEqual(["2024-06-03T00:00:00Z", "2024-06-04T00:00:00Z"]);
+    const marker = fig.data[6];
+    expect(marker?.y).toEqual([1.0935]);
+    expect(marker?.marker?.["symbol"]).toBe("triangle-down");
+    expect(fig.layout["shapes"]).toEqual([]);
+    expect(fig.layout["annotations"]).toBeUndefined();
     const up = sweepFigure([], { ...sweep, direction: "LONG" });
-    expect(up.data[1]?.marker?.["symbol"]).toBe("triangle-up");
+    expect(up.data[6]?.marker?.["symbol"]).toBe("triangle-up");
+    expect(up.data[1]?.x).toEqual([sweep.sweep_ts, sweep.sweep_ts]);
   });
 
   it("builds equity, heatmap and score figures", () => {

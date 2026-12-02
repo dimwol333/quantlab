@@ -319,7 +319,8 @@ describe("liquidity setups", () => {
     expect(screen.getByText(/pending: the entry is the next bar's open/)).toBeInTheDocument();
 
     // first row is charted by default, with a warning that it is not backtested
-    expect(await screen.findByTestId("sweep-chart")).toHaveAttribute("data-traces", "candlestick,scatter");
+    expect(await screen.findByTestId("sweep-chart")).toHaveAttribute(
+      "data-traces", "candlestick,scatter,scatter,scatter,scatter,scatter,scatter");
     expect(screen.getByText(/has not been backtested on EUR_USD 1d/)).toBeInTheDocument();
     const barCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/market-data/ohlcv"));
     expect(String(barCall?.[0])).toContain("adjusted=false");

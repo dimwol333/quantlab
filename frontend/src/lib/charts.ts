@@ -124,31 +124,32 @@ export function scoreFigure(components: { agent: string; contribution: number }[
   };
 }
 
-/** Candles with the sweep: range (external liquidity), swept wick, entry, stop and target. */
+/** Candles with the sweep: range (external liquidity), swept wick, entry, stop and target.
+ *  Levels are legend-labelled line traces (no annotations), so labels never cover candles. */
 export function sweepFigure(bars: Bar[], s: SweepSetup): Figure {
   const fig = candleFigure(bars);
-  const hline = (y: number, color: string, dash: string, width = 1.5): Shape => ({
-    type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: y, y1: y, line: { color, width, dash },
-  });
+  const first = bars[0]?.ts ?? s.sweep_ts;
+  const last = bars[bars.length - 1]?.ts ?? s.sweep_ts;
   const levels: [string, number, string, string][] = [
     ["Range high (buyside liquidity)", s.range_high, "#d62728", "dash"],
     ["Range low (sellside liquidity)", s.range_low, "#2ca02c", "dash"],
+    ["Target", s.target, "#2ca02c", "solid"],
     ["Entry", s.entry, "#1f77b4", "solid"],
     ["Stop", s.stop, "#d62728", "solid"],
-    ["Target", s.target, "#2ca02c", "solid"],
   ];
+  for (const [label, y, color, dash] of levels) {
+    fig.data.push({
+      type: "scatter", mode: "lines", name: `${label} ${Number(y.toPrecision(6))}`,
+      x: [first, last], y: [y, y], line: { color, width: dash === "dash" ? 1 : 2, dash },
+      hovertemplate: `${label} %{y}<extra></extra>`,
+    });
+  }
   fig.data.push({
-    type: "scatter", mode: "markers", name: `Sweep (${s.swept_side.toLowerCase()})`,
+    type: "scatter", mode: "markers", name: `Sweep (${s.swept_side.toLowerCase()}) ${Number(s.sweep_extreme.toPrecision(6))}`,
     x: [s.sweep_ts], y: [s.sweep_extreme],
-    marker: { size: 12, symbol: s.direction === "LONG" ? "triangle-up" : "triangle-down", color: "#ff7f0e" },
+    marker: { size: 14, symbol: s.direction === "LONG" ? "triangle-up" : "triangle-down", color: "#ff7f0e",
+      line: { color: "#000", width: 1 } },
   });
-  fig.layout = {
-    ...fig.layout,
-    shapes: levels.map(([, y, color, dash]) => hline(y, color, dash)),
-    annotations: levels.map(([label, y, color]) => ({
-      xref: "paper", x: 1, xanchor: "right", yref: "y", y, text: `${label} ${y.toPrecision(6)}`,
-      showarrow: false, font: { size: 10, color }, bgcolor: "rgba(255,255,255,0.7)",
-    })),
-  };
+  fig.layout = { ...fig.layout, shapes: [], height: 500 };
   return fig;
 }
