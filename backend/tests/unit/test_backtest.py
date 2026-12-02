@@ -16,13 +16,17 @@ from app.agents.strategy.metrics import compute_metrics, deflated_sharpe_ratio, 
 from app.agents.strategy.models import BacktestInput, BacktestSnapshot
 from app.agents.strategy.strategies import (
     STRATEGIES,
+    BollingerReversion,
     DonchianBreakout,
+    MacdTrend,
     MaCrossoverAtr,
     PriceData,
     RsiMeanReversion,
     Signals,
+    TrendPullback,
     get_strategy,
 )
+from app.agents.technical import indicators as ind
 from app.core.config import UnitRule, get_yaml_config
 from app.core.enums import AssetClass
 
@@ -281,6 +285,58 @@ def test_ma_and_rsi_signals() -> None:
     )
     assert (rsi.entry == -1).any()
     assert rsi.exit_short.any()
+
+
+def test_trend_pullback_buys_dips_only_with_the_trend() -> None:
+    d = random_walk(600, 5)
+    p = TrendPullback.Params(trend_period=50, rsi_period=2, pullback=20.0)
+    sig = TrendPullback().generate_signals(d, p)
+    trend, r = ind.ema(d.close, 50), ind.rsi(d.close, 2)
+    longs, shorts = np.flatnonzero(sig.entry == 1), np.flatnonzero(sig.entry == -1)
+    assert len(longs) > 0
+    assert len(shorts) > 0
+    for i in longs:
+        assert d.close[i] > trend[i]
+        assert r[i] < 20.0 <= r[i - 1]
+    for i in shorts:
+        assert d.close[i] < trend[i]
+        assert r[i] > 80.0 >= r[i - 1]
+    below = ~np.isnan(trend) & (d.close < trend)
+    assert sig.exit_long[below].all()
+    no_short = TrendPullback().generate_signals(d, p.model_copy(update={"allow_short": False}))
+    assert not (no_short.entry == -1).any()
+
+
+def test_macd_trend_crosses_and_filter() -> None:
+    d = random_walk(600, 7)
+    free = MacdTrend.Params(fast=8, slow=21, trend_filter=False)
+    sig = MacdTrend().generate_signals(d, free)
+    m = ind.macd(d.close, 8, 21, 9)
+    ups = np.flatnonzero(sig.entry == 1)
+    assert len(ups) > 0
+    for i in ups:
+        assert m.macd[i] > m.signal[i]
+        assert m.macd[i - 1] <= m.signal[i - 1]
+        assert sig.exit_short[i]
+    filtered = MacdTrend().generate_signals(d, free.model_copy(update={"trend_filter": True}))
+    ema200 = ind.ema(d.close, 200)
+    assert all(d.close[i] > ema200[i] for i in np.flatnonzero(filtered.entry == 1))
+    assert (np.abs(filtered.entry) <= np.abs(sig.entry)).all()
+    with pytest.raises(ValueError, match="fast must be < slow"):
+        MacdTrend.Params(fast=26, slow=12)
+
+
+def test_bollinger_reversion_enters_outside_and_exits_at_middle() -> None:
+    c = np.array([10.0, 10.1] * 15 + [9.0, 9.5, 10.2, 11.5, 10.0])
+    d = data(c.tolist(), (c + 0.05).tolist(), (c - 0.05).tolist(), c.tolist())
+    sig = BollingerReversion().generate_signals(
+        d, BollingerReversion.Params(period=20, k=2.0, atr_period=3)
+    )
+    assert np.flatnonzero(sig.entry == 1).tolist() == [30]
+    assert not sig.exit_long[30]
+    assert sig.exit_long[32]
+    assert np.flatnonzero(sig.entry == -1).tolist() == [33]
+    assert sig.exit_short[34]
 
 
 def test_combinations_skip_invalid_and_hash() -> None:

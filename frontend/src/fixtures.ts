@@ -97,6 +97,10 @@ export const recommendation: Recommendation = {
   ],
   reasoning: ["Technical bias bullish."], agent_output_ids: { technical: "t-1" },
   disclaimer: "Research only. Not investment advice.", created_at: "2024-06-05T00:00:00Z",
+  setup: { direction: "LONG", entry_price: "1.0820", stop_loss: "1.0700",
+    take_profit: [{ label: "TP1", price: "1.1000", r_multiple: 1.5 }], position_size: 10000,
+    risk_amount: "120", risk_reward_ratio: 1.5, approved: true, validated: true,
+    basis: "validated sma_crossover signal" },
 };
 
 export const portfolio: Portfolio = {

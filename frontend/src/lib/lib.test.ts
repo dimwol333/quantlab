@@ -29,6 +29,8 @@ describe("format", () => {
     expect(biasClass("BULLISH")).toBe("pos");
     expect(biasClass("SHORT")).toBe("neg");
     expect(biasClass("HOLD")).toBe("neutral");
+    expect(biasClass("VALIDATED")).toBe("pos");
+    expect(biasClass("REJECTED")).toBe("neg");
   });
 });
 

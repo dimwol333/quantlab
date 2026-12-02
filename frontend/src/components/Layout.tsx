@@ -10,6 +10,7 @@ export const NAV = [
   { to: "/news", label: "News Center" },
   { to: "/strategy-lab", label: "Strategy Lab" },
   { to: "/backtests", label: "Backtesting" },
+  { to: "/scan", label: "Market Scan" },
   { to: "/risk", label: "Portfolio Risk" },
   { to: "/recommendations", label: "Recommendations" },
 ];

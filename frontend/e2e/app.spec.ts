@@ -100,6 +100,20 @@ test("recommendation pipeline shows reasoning, gates and a reproducible replay",
   await expect(page.getByRole("region", { name: "Gates" }).getByRole("listitem").first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Reasoning" })).not.toBeEmpty();
   await expect(page.getByTestId("score").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
+  // Every recommendation carries a sized setup, labelled validated or not.
+  await expect(page.getByTestId("setup")).toContainText("Stop loss");
   await page.getByRole("button", { name: "Replay from stored outputs" }).click();
   await expect(page.getByTestId("replay")).toContainText("Reproducible");
+});
+
+test("market scan backtests every strategy and ranks the results", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.getByRole("link", { name: "Market Scan" }).click();
+  await page.getByLabel("markets").selectOption("FX");
+  await page.getByRole("button", { name: "Run scan" }).click();
+  // Only EUR_USD has (synthetic) bars; the other pairs are reported as data errors.
+  await expect(page.getByTestId("scan-status")).toContainText("SUCCEEDED", { timeout: 240_000 });
+  const board = page.getByTestId("leaderboard");
+  await expect(board.getByRole("row")).toHaveCount(7); // header + 6 strategies
+  await expect(board.getByRole("cell", { name: "EUR_USD" }).first()).toBeVisible();
 });

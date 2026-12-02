@@ -344,6 +344,63 @@ class BacktestService:
         )
         return [(b, t, s) for b, t, s in rows.all()], int(total or 0)
 
+    async def leaderboard(
+        self, *, timeframe: Timeframe, asset_class: AssetClass | None, status: str | None
+    ) -> list[dict[str, Any]]:
+        """Latest backtest per (symbol, strategy) on ``timeframe``, best first.
+
+        Ranked by: VALIDATED before REJECTED, then validation checks passed, then
+        holdout (out-of-sample) Sharpe.
+        """
+        stmt = (
+            select(Backtest, Symbol.ticker, Symbol.asset_class, Strategy.name)
+            .join(Symbol, Symbol.id == Backtest.symbol_id)
+            .join(StrategyVersion, StrategyVersion.id == Backtest.strategy_version_id)
+            .join(Strategy, Strategy.id == StrategyVersion.strategy_id)
+            .where(Backtest.timeframe == timeframe)
+            .distinct(Backtest.symbol_id, Strategy.id)
+            .order_by(Backtest.symbol_id, Strategy.id, Backtest.created_at.desc())
+        )
+        if asset_class is not None:
+            stmt = stmt.where(Symbol.asset_class == asset_class)
+        entries: list[dict[str, Any]] = []
+        for bt, ticker, ac, name in (await self.session.execute(stmt)).all():
+            if status and bt.status != status.upper():
+                continue
+            out = bt.summary
+            checks = out.get("checks", [])
+            oos = out.get("metrics_out_of_sample", {})
+            ins = out.get("metrics_in_sample", {})
+            entries.append(
+                {
+                    "backtest_id": bt.id,
+                    "symbol": ticker,
+                    "asset_class": ac,
+                    "strategy": name,
+                    "timeframe": bt.timeframe,
+                    "status": bt.status,
+                    "checks_passed": sum(1 for c in checks if c.get("passed")),
+                    "checks_total": len(checks),
+                    "failed_checks": [c["name"] for c in checks if not c.get("passed")],
+                    "oos_sharpe": oos.get("sharpe"),
+                    "oos_total_return": oos.get("total_return"),
+                    "oos_trades": oos.get("trade_count"),
+                    "is_trades": ins.get("trade_count"),
+                    "deflated_sharpe": out.get("deflated_sharpe"),
+                    "params": bt.params,
+                    "data_end": bt.data_end,
+                    "created_at": bt.created_at,
+                }
+            )
+        entries.sort(
+            key=lambda e: (
+                e["status"] != "VALIDATED",
+                -e["checks_passed"],
+                -(e["oos_sharpe"] if e["oos_sharpe"] is not None else float("-inf")),
+            )
+        )
+        return entries
+
     async def get(self, backtest_id: uuid.UUID) -> tuple[Backtest, str, str] | None:
         row = (
             await self.session.execute(

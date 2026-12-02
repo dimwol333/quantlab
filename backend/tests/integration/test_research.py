@@ -6,6 +6,7 @@ import math
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
@@ -15,8 +16,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import UniverseEntry, YamlConfig, get_settings, get_yaml_config
 from app.core.enums import AssetClass, Direction, JobStatus, Timeframe
 from app.core.market_calendar import expected_bar_starts
-from app.models import OHLCV, BacktestMetric, EquityCurvePoint, RiskSnapshot, Symbol, TradeLog
+from app.models import (
+    OHLCV,
+    Backtest,
+    BacktestMetric,
+    EquityCurvePoint,
+    RiskSnapshot,
+    Symbol,
+    TradeLog,
+)
 from app.providers.registry import ProviderRegistry
+from app.services import job_runner
 from app.services import jobs as jobs_svc
 from app.services.backtests import BacktestDataError, BacktestService
 from app.services.job_runner import JobContext, execute_job
@@ -276,6 +286,53 @@ async def test_backtest_currency_conversion(
         )
 
 
+async def test_backtest_runs_on_4h_bars(
+    session: AsyncSession, registry: ProviderRegistry, test_config: YamlConfig
+) -> None:
+    await seed(session)
+    acme = await session.scalar(select(Symbol).where(Symbol.ticker == "ACME"))
+    assert acme is not None
+    starts = expected_bar_starts(AssetClass.STOCK, Timeframe.H4, AS_OF - timedelta(days=900), AS_OF)
+    rows = []
+    for i, ts in enumerate(starts):
+        c = 100 + 8 * math.sin(2 * math.pi * i / 60) + 0.1 * ((i * 7) % 5)
+        o = 100 + 8 * math.sin(2 * math.pi * (i - 1) / 60)
+        rows.append(
+            {
+                "symbol_id": acme.id,
+                "timeframe": Timeframe.H4,
+                "ts": ts,
+                "open": D(f"{o:.4f}"),
+                "high": D(f"{max(o, c) + 0.2:.4f}"),
+                "low": D(f"{min(o, c) - 0.2:.4f}"),
+                "close": D(f"{c:.4f}"),
+                "adj_open": None,
+                "adj_high": None,
+                "adj_low": None,
+                "adj_close": None,
+                "volume": 1000,
+                "volume_type": "REAL",
+                "source": "fake_stock",
+            }
+        )
+    for i in range(0, len(rows), 500):
+        await session.execute(OHLCV.__table__.insert(), rows[i : i + 500])
+    await session.commit()
+
+    svc = BacktestService(session, registry, test_config)
+    bt, res = await svc.run(
+        strategy="macd_trend",
+        ticker="ACME",
+        timeframe=Timeframe.H4,
+        as_of=AS_OF,
+        grid={"fast": [8], "slow": [21], "trend_filter": [False], "atr_mult": [2.0]},
+    )
+    assert bt.timeframe is Timeframe.H4
+    assert res.output.metrics_full.trade_count > 0
+    # ~2 bars per NYSE session -> roughly 500 bars a year
+    assert 400 < res.output.metrics_full.periods_per_year < 600
+
+
 async def test_backtest_job(
     sessionmaker: async_sessionmaker[AsyncSession],
     registry: ProviderRegistry,
@@ -298,6 +355,73 @@ async def test_backtest_job(
     assert done.result["backtest_id"]
 
 
+async def test_scan_job_backtests_each_pair_and_reports_progress(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    registry: ProviderRegistry,
+    test_config: YamlConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with sessionmaker() as s:
+        await seed(s)
+        job = await jobs_svc.create_job(
+            s,
+            "scan",
+            {
+                "timeframe": "1d",
+                "strategies": ["bollinger_reversion", "macd_trend"],
+                # GBP_CHF has no CHF->USD conversion path in the seed: a data error
+                "symbols": ["ACME", "GBP_CHF"],
+            },
+            created_by="t",
+        )
+        await s.commit()
+    ctx = JobContext(sessionmaker, get_settings(), test_config, registry, clock=lambda: AS_OF)
+    progress: list[dict[str, Any]] = []
+    real = job_runner._set_progress
+
+    async def spy(c: JobContext, job_id: uuid.UUID, p: dict[str, Any]) -> None:
+        progress.append(p)
+        await real(c, job_id, p)
+
+    monkeypatch.setattr(job_runner, "_set_progress", spy)
+    done = await execute_job(ctx, job.id)
+    assert done.status is JobStatus.SUCCEEDED
+    r = done.result
+    assert r is not None
+    assert (r["done"], r["total"]) == (4, 4)
+    assert r["ERROR"] == 2
+    assert r["VALIDATED"] + r["REJECTED"] == 2
+    acme = [row for row in r["rows"] if row["symbol"] == "ACME"]
+    assert {row["strategy"] for row in acme} == {"bollinger_reversion", "macd_trend"}
+    assert all(row["backtest_id"] for row in acme)
+    gbp = [row for row in r["rows"] if row["symbol"] == "GBP_CHF"]
+    assert len(gbp) == 1
+    assert gbp[0]["strategy"] == "*"
+    assert "conversion" in gbp[0]["error"]
+    assert [p["done"] for p in progress] == [1, 2, 4]
+    async with sessionmaker() as s:
+        assert await s.scalar(select(func.count()).select_from(Backtest)) == 2
+
+    # every unit failing -> the job fails
+    async def boom(self: BacktestService, **kw: Any) -> None:
+        raise RuntimeError("engine exploded")
+
+    monkeypatch.setattr(BacktestService, "run", boom)
+    async with sessionmaker() as s:
+        job2 = await jobs_svc.create_job(
+            s,
+            "scan",
+            {"timeframe": "1d", "symbols": ["ACME"], "asset_class": "STOCK"},
+            created_by="t",
+        )
+        await s.commit()
+    failed = await execute_job(ctx, job2.id)
+    assert failed.status is JobStatus.FAILED
+    assert failed.result is not None
+    assert failed.result["ERROR"] == failed.result["total"] == 6
+    assert "engine exploded" in failed.result["rows"][0]["error"]
+
+
 # ----------------------------------------------------------------- API
 
 
@@ -314,6 +438,9 @@ async def test_research_api(
         "ma_crossover_atr",
         "rsi_mean_reversion",
         "donchian_breakout",
+        "trend_pullback",
+        "macd_trend",
+        "bollinger_reversion",
     }
     one = await client.get("/api/v1/strategies/donchian_breakout", headers=h)
     assert one.json()["grid_combinations"] == 12
@@ -365,6 +492,44 @@ async def test_research_api(
     detail = (await client.get(f"/api/v1/backtests/{bt.id}", headers=h)).json()
     assert detail["result"]["status"] == bt.status
     assert len(detail["result"]["checks"]) == 8
+
+    # leaderboard: latest backtest per (symbol, strategy), best first
+    rerun, _ = await BacktestService(session, reg, cfg).run(
+        strategy="ma_crossover_atr", ticker="ACME", timeframe=Timeframe.D1, as_of=AS_OF, grid=GRID
+    )
+    other, _ = await BacktestService(session, reg, cfg).run(
+        strategy="bollinger_reversion", ticker="EUR_USD", timeframe=Timeframe.D1, as_of=AS_OF
+    )
+    board = (await client.get("/api/v1/backtests/leaderboard", headers=h)).json()
+    assert {(e["symbol"], e["strategy"]) for e in board} == {
+        ("ACME", "ma_crossover_atr"),
+        ("EUR_USD", "bollinger_reversion"),
+    }
+    acme = next(e for e in board if e["symbol"] == "ACME")
+    assert acme["backtest_id"] == str(rerun.id)
+    assert acme["checks_total"] == 8
+    assert acme["checks_passed"] + len(acme["failed_checks"]) == 8
+    ranks = [(e["status"] != "VALIDATED", -e["checks_passed"]) for e in board]
+    assert ranks == sorted(ranks)
+    fx_only = (
+        await client.get("/api/v1/backtests/leaderboard", headers=h, params={"asset_class": "FX"})
+    ).json()
+    assert [e["backtest_id"] for e in fx_only] == [str(other.id)]
+    none = await client.get("/api/v1/backtests/leaderboard", headers=h, params={"timeframe": "4h"})
+    assert none.json() == []
+    status_filtered = (
+        await client.get("/api/v1/backtests/leaderboard", headers=h, params={"status": "validated"})
+    ).json()
+    assert all(e["status"] == "VALIDATED" for e in status_filtered)
+
+    scan = await client.post(
+        "/api/v1/backtests/scan",
+        headers=h,
+        json={"timeframe": "1d", "asset_class": "FX", "symbols": ["eur_usd"]},
+    )
+    assert scan.status_code == 202
+    bad_scan = await client.post("/api/v1/backtests/scan", headers=h, json={"strategies": ["nope"]})
+    assert bad_scan.status_code == 422
     tr = (
         await client.get(f"/api/v1/backtests/{bt.id}/trades", headers=h, params={"limit": 2})
     ).json()

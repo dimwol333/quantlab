@@ -189,12 +189,17 @@ class RecommendationOut(BaseModel):
     agent_run_id: uuid.UUID
     job_id: uuid.UUID | None
     created_at: datetime
+    setup: dict[str, Any] | None = Field(
+        default=None,
+        description="Sized setup for the current direction; `validated` false = for study only",
+    )
 
 
 def _rec(r: Recommendation, ticker: str) -> RecommendationOut:
-    return RecommendationOut(
-        symbol=ticker, **{k: getattr(r, k) for k in RecommendationOut.model_fields if k != "symbol"}
-    )
+    fields = {
+        k: getattr(r, k) for k in RecommendationOut.model_fields if k not in ("symbol", "setup")
+    }
+    return RecommendationOut(symbol=ticker, setup=r.output.get("setup"), **fields)
 
 
 @router.get("", response_model=Page[RecommendationOut], summary="Recommendations (newest first)")

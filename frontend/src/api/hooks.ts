@@ -14,6 +14,7 @@ import type {
   IndicatorRow,
   JobAccepted,
   JobOut,
+  LeaderboardEntry,
   NewsSentimentOutput,
   Page,
   Portfolio,
@@ -133,6 +134,16 @@ export const useBacktests = (filters: { symbol?: string; status?: string }) =>
   useQuery({
     queryKey: ["backtests", filters],
     queryFn: () => api.get<Page<BacktestSummary>>(`${V1}/backtests`, { ...filters, limit: 100 }),
+  });
+
+export const useLeaderboard = (
+  filters: { timeframe: string; asset_class?: string; status?: string },
+  refetchMs: number | false = false,
+) =>
+  useQuery({
+    queryKey: ["leaderboard", filters],
+    queryFn: () => api.get<LeaderboardEntry[]>(`${V1}/backtests/leaderboard`, filters),
+    refetchInterval: refetchMs,
   });
 
 export const useBacktest = (id: string | undefined) =>

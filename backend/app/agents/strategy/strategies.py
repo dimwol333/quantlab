@@ -1,4 +1,4 @@
-"""Strategy interface and the three reference strategies.
+"""Strategy interface and the reference strategies.
 
 ``generate_signals(data, params)`` returns, per bar (all decided on that bar's
 close):
@@ -226,8 +226,156 @@ class DonchianBreakout(Strategy):
         return Signals(entry, exit_long, exit_short, self._stops(data, params))
 
 
+def _prev(x: FloatArray) -> FloatArray:
+    out = np.roll(x, 1).astype(np.float64)
+    out[0] = np.nan
+    return out
+
+
+def _cross(a: FloatArray, b: FloatArray) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """(a crosses above b, a crosses below b) on each bar, NaN-safe."""
+    pa, pb = _prev(a), _prev(b)
+    ok = ~np.isnan(a) & ~np.isnan(b) & ~np.isnan(pa) & ~np.isnan(pb)
+    return ok & (a > b) & (pa <= pb), ok & (a < b) & (pa >= pb)
+
+
+class PullbackParams(StrategyParams):
+    trend_period: int = Field(default=200, ge=2)
+    rsi_period: int = Field(default=3, ge=2)
+    pullback: float = Field(default=20.0, gt=0, lt=50, description="short-RSI dip level")
+    exit_level: float = Field(default=70.0, gt=50, lt=100)
+
+
+class TrendPullback(Strategy):
+    name = "trend_pullback"
+    version = "1.0.0"
+    description = (
+        "Trade dips within the trend: above EMA(trend) buy when a short RSI drops below the "
+        "pullback level; below it, short when the RSI rises above 100 - pullback. Exit when "
+        "the RSI recovers past the exit level or price crosses the trend EMA; ATR stop."
+    )
+    Params = PullbackParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "trend_period": [100, 200],
+        "rsi_period": [2, 3],
+        "pullback": [10.0, 20.0],
+        "atr_mult": [2.0, 3.0],
+    }
+
+    def generate_signals(self, data: PriceData, params: StrategyParams) -> Signals:
+        assert isinstance(params, PullbackParams)
+        c = data.close
+        trend = ind.ema(c, params.trend_period)
+        r = ind.rsi(c, params.rsi_period)
+        low = np.full(len(c), params.pullback)
+        high = np.full(len(c), 100.0 - params.pullback)
+        _, dips = _cross(r, low)
+        spikes, _ = _cross(r, high)
+        up = ~np.isnan(trend) & (c > trend)
+        down = ~np.isnan(trend) & (c < trend)
+        entry, exit_long, exit_short = _empty(len(data))
+        entry[dips & up] = 1
+        if params.allow_short:
+            entry[spikes & down] = -1
+        ok = ~np.isnan(r)
+        exit_long[(ok & (r > params.exit_level)) | down] = True
+        exit_short[(ok & (r < 100.0 - params.exit_level)) | up] = True
+        return Signals(entry, exit_long, exit_short, self._stops(data, params))
+
+
+class MacdParams(StrategyParams):
+    fast: int = Field(default=12, ge=2)
+    slow: int = Field(default=26, ge=3)
+    signal: int = Field(default=9, ge=2)
+    trend_filter: bool = Field(default=True, description="only trade with the EMA(200) trend")
+
+    @model_validator(mode="after")
+    def _order(self) -> MacdParams:
+        if self.fast >= self.slow:
+            raise ValueError("fast must be < slow")
+        return self
+
+
+class MacdTrend(Strategy):
+    name = "macd_trend"
+    version = "1.0.0"
+    description = (
+        "MACD crosses its signal line: long on an up-cross, short on a down-cross, "
+        "optionally only in the direction of EMA(200); exit on the opposite cross; ATR stop."
+    )
+    Params = MacdParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "fast": [8, 12],
+        "slow": [21, 26],
+        "trend_filter": [True, False],
+        "atr_mult": [2.0, 3.0],
+    }
+
+    def generate_signals(self, data: PriceData, params: StrategyParams) -> Signals:
+        assert isinstance(params, MacdParams)
+        c = data.close
+        m = ind.macd(c, params.fast, params.slow, params.signal)
+        up, down = _cross(m.macd, m.signal)
+        entry, exit_long, exit_short = _empty(len(data))
+        if params.trend_filter:
+            trend = ind.ema(c, 200)
+            with_up = ~np.isnan(trend) & (c > trend)
+            with_down = ~np.isnan(trend) & (c < trend)
+        else:
+            with_up = with_down = np.ones(len(c), dtype=np.bool_)
+        entry[up & with_up] = 1
+        if params.allow_short:
+            entry[down & with_down] = -1
+        exit_long[down] = True
+        exit_short[up] = True
+        return Signals(entry, exit_long, exit_short, self._stops(data, params))
+
+
+class BollingerParams(StrategyParams):
+    period: int = Field(default=20, ge=2)
+    k: float = Field(default=2.0, gt=0, description="band width in standard deviations")
+
+
+class BollingerReversion(Strategy):
+    name = "bollinger_reversion"
+    version = "1.0.0"
+    description = (
+        "Close falls below the lower Bollinger band: long until it is back at the middle "
+        "band; rises above the upper band: short until the middle band; ATR stop."
+    )
+    Params = BollingerParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "period": [20, 30],
+        "k": [2.0, 2.5],
+        "atr_mult": [2.0, 3.0],
+    }
+
+    def generate_signals(self, data: PriceData, params: StrategyParams) -> Signals:
+        assert isinstance(params, BollingerParams)
+        c = data.close
+        b = ind.bollinger(c, params.period, params.k)
+        _, below = _cross(c, b.lower)
+        above, _ = _cross(c, b.upper)
+        entry, exit_long, exit_short = _empty(len(data))
+        entry[below] = 1
+        if params.allow_short:
+            entry[above] = -1
+        mid_ok = ~np.isnan(b.middle)
+        exit_long[mid_ok & (c >= b.middle)] = True
+        exit_short[mid_ok & (c <= b.middle)] = True
+        return Signals(entry, exit_long, exit_short, self._stops(data, params))
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
-    s.name: s for s in (MaCrossoverAtr, RsiMeanReversion, DonchianBreakout)
+    s.name: s
+    for s in (
+        MaCrossoverAtr,
+        RsiMeanReversion,
+        DonchianBreakout,
+        TrendPullback,
+        MacdTrend,
+        BollingerReversion,
+    )
 }
 
 

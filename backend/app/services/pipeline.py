@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.technical.models import TechnicalOutput
 from app.core.config import Settings, YamlConfig
-from app.core.enums import AssetClass, Direction, Timeframe
+from app.core.enums import AssetClass, Bias, Direction, Timeframe
 from app.models import AgentRun
 from app.providers.registry import ProviderRegistry
 from app.services.analysis import AnalysisService
@@ -119,29 +119,48 @@ async def _forecast(d: PipelineDeps, s: State, session: AsyncSession) -> None:
     s["ids"]["forecast"] = str(run.id)
 
 
-async def _risk(d: PipelineDeps, s: State, session: AsyncSession) -> None:
-    sig = s.get("signal")
-    if not sig or sig["direction"] == "NONE":
-        s["notes"]["risk"] = "skipped: no actionable signal direction"
-        return
-    sym, _, as_of = _ctx(s)
-    direction = Direction(sig["direction"])
-    symbol = await get_symbol(session, sym)
-    entry = Decimal(repr(sig["reference_price"]))
-    stop = None
-    if sig.get("stop_distance"):
-        stop = entry - direction.sign * Decimal(repr(sig["stop_distance"]))
-        if stop <= 0:
-            stop = None
-    target = None
+async def _technical_output(s: State, session: AsyncSession) -> TechnicalOutput | None:
     tech_id = s["ids"].get("technical")
-    if tech_id:
-        run = await session.get(AgentRun, uuid.UUID(tech_id))
-        if run is not None and run.output_payload:
-            tech = TechnicalOutput.model_validate(run.output_payload)
-            levels = tech.resistance_levels if direction is Direction.LONG else tech.support_levels
-            if levels:
-                target = levels[0].price
+    if not tech_id:
+        return None
+    run = await session.get(AgentRun, uuid.UUID(tech_id))
+    if run is None or not run.output_payload:
+        return None
+    return TechnicalOutput.model_validate(run.output_payload)
+
+
+async def _risk(d: PipelineDeps, s: State, session: AsyncSession) -> None:
+    """Size the validated signal's trade or, without one, a setup from the technical bias.
+
+    The unvalidated setup (ATR stop, nearest structure target) is shown on the
+    recommendation for study; Agent 8's gates still keep the action at HOLD or
+    WATCHLIST without a validated signal.
+    """
+    sym, _, as_of = _ctx(s)
+    tech = await _technical_output(s, session)
+    sig = s.get("signal")
+    stop = None
+    if sig and sig["direction"] != "NONE":
+        direction = Direction(sig["direction"])
+        entry = Decimal(repr(sig["reference_price"]))
+        if sig.get("stop_distance"):
+            stop = entry - direction.sign * Decimal(repr(sig["stop_distance"]))
+            if stop <= 0:
+                stop = None
+    elif tech is not None and tech.technical_bias is not Bias.NEUTRAL:
+        direction = Direction.LONG if tech.technical_bias is Bias.BULLISH else Direction.SHORT
+        entry = tech.last_close
+        s["notes"]["risk"] = "unvalidated setup from the technical bias (no actionable signal)"
+    else:
+        s["notes"]["risk"] = "skipped: no actionable signal and no technical bias"
+        return
+    symbol = await get_symbol(session, sym)
+    target = None
+    if tech is not None:
+        levels = tech.resistance_levels if direction is Direction.LONG else tech.support_levels
+        beyond = [lv.price for lv in levels if (lv.price - entry) * direction.sign > 0]
+        if beyond:
+            target = beyond[0]
     cfg = d.config.decision
     kwargs: dict[str, Any] = {}
     if s.get("portfolio_id") is None:

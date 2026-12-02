@@ -27,4 +27,8 @@ export const price = (x: string | null | undefined): string => {
 };
 
 export const biasClass = (bias: string): string =>
-  bias === "BULLISH" || bias === "LONG" ? "pos" : bias === "BEARISH" || bias === "SHORT" ? "neg" : "neutral";
+  ["BULLISH", "LONG", "VALIDATED", "APPROVED"].includes(bias)
+    ? "pos"
+    : ["BEARISH", "SHORT", "REJECTED", "NOT APPROVED"].includes(bias)
+      ? "neg"
+      : "neutral";

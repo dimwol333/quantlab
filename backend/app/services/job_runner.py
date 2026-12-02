@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.strategy.strategies import STRATEGIES
 from app.core.config import Settings, YamlConfig
 from app.core.enums import AssetClass, Timeframe
 from app.core.timeutil import utcnow
@@ -17,7 +18,7 @@ from app.models import Job
 from app.providers.http import HttpClient
 from app.providers.registry import ProviderRegistry
 from app.services import jobs as jobs_svc
-from app.services.backtests import BacktestService
+from app.services.backtests import BacktestDataError, BacktestService
 from app.services.calendars import CalendarService
 from app.services.fundamentals_ingest import FundamentalsIngestService
 from app.services.market_data import MarketDataService
@@ -191,6 +192,79 @@ async def _backtest(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
     }, False
 
 
+async def _set_progress(ctx: JobContext, job_id: uuid.UUID, progress: dict[str, Any]) -> None:
+    async with ctx.sessionmaker() as session:
+        row = await jobs_svc.get_job(session, job_id)
+        if row is not None:
+            row.result = progress
+            await session.commit()
+
+
+async def _scan(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
+    """Backtest every strategy on every active symbol (optionally filtered), one at a time.
+
+    Each backtest is stored like a manual one, so the leaderboard
+    (``GET /backtests/leaderboard``) ranks scan and Strategy Lab results together.
+    Progress is written to the job's result while it runs.
+    """
+    p = job.params
+    tf = Timeframe(p.get("timeframe", "1d"))
+    names = list(p.get("strategies") or sorted(STRATEGIES))
+    wanted = {t.upper() for t in p.get("symbols") or []}
+    async with ctx.sessionmaker() as session:
+        tickers = [
+            s.ticker
+            for s in await active_symbols(session)
+            if (not p.get("asset_class") or s.asset_class.value == p["asset_class"])
+            and (not wanted or s.ticker in wanted)
+        ]
+    total = len(tickers) * len(names)
+    rows: list[dict[str, Any]] = []
+    counts = {"VALIDATED": 0, "REJECTED": 0, "ERROR": 0}
+    done = 0
+    for ticker in tickers:
+        for name in names:
+            symbol_unusable = False
+            try:
+                async with ctx.sessionmaker() as session:
+                    bt, res = await BacktestService(session, ctx.registry, ctx.config).run(
+                        strategy=name, ticker=ticker, timeframe=tf, as_of=ctx.clock(), job_id=job.id
+                    )
+                status = res.output.status
+                rows.append(
+                    {
+                        "symbol": ticker,
+                        "strategy": name,
+                        "status": status,
+                        "backtest_id": str(bt.id),
+                    }
+                )
+                counts[status] += 1
+                done += 1
+            except BacktestDataError as exc:
+                # Missing data affects every strategy of this symbol: record once, move on.
+                skipped = len(names) - names.index(name)
+                rows.append(
+                    {"symbol": ticker, "strategy": "*", "status": "ERROR", "error": str(exc)}
+                )
+                counts["ERROR"] += skipped
+                done += skipped
+                symbol_unusable = True
+            except Exception as exc:  # one bad unit must not end a multi-hour scan
+                logger.exception("scan %s %s %s failed", ticker, name, tf.value)
+                error = f"{type(exc).__name__}: {exc}"
+                rows.append({"symbol": ticker, "strategy": name, "status": "ERROR", "error": error})
+                counts["ERROR"] += 1
+                done += 1
+            await _set_progress(
+                ctx, job.id, {"timeframe": tf.value, "done": done, "total": total, **counts}
+            )
+            if symbol_unusable:
+                break
+    result = {"timeframe": tf.value, "done": done, "total": total, **counts, "rows": rows}
+    return result, total > 0 and counts["ERROR"] == total
+
+
 async def _pipeline(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
     p = job.params
     as_of = _dt(p.get("as_of")) or ctx.clock()
@@ -220,6 +294,7 @@ HANDLERS: dict[str, Handler] = {
     "news_score": _news_score,
     "backtest": _backtest,
     "pipeline": _pipeline,
+    "scan": _scan,
 }
 
 

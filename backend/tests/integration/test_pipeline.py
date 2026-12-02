@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,13 +12,15 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.technical.models import TechnicalOutput
 from app.core.config import YamlConfig, get_settings, get_yaml_config
 from app.core.db import make_engine, make_sessionmaker
-from app.core.enums import ImpactLevel, JobStatus, Timeframe
-from app.models import Backtest, EconomicEvent, Forecast, Job, Recommendation, Signal
+from app.core.enums import Bias, ImpactLevel, JobStatus, Timeframe
+from app.models import AgentRun, Backtest, EconomicEvent, Forecast, Job, Recommendation, Signal
 from app.providers.http import HttpClient
 from app.providers.registry import ProviderRegistry
 from app.services import jobs as jobs_svc
+from app.services import pipeline as pipeline_svc
 from app.services.backtests import BacktestService
 from app.services.decisions import DecisionServices, NoBarsError
 from app.services.job_runner import JobContext, execute_job
@@ -165,6 +168,41 @@ async def test_risk_step_uses_signal_stop_and_structure(
     state["signal"] = {"direction": "SHORT", "stop_distance": None, "reference_price": 1.08}
     out = await run_step(deps, "risk", {**state, "portfolio_id": 999})
     assert "PortfolioNotFoundError" in out["errors"]["risk"]
+
+
+async def test_risk_step_sizes_unvalidated_setup_from_technical_bias(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    registry: ProviderRegistry,
+    test_config: YamlConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with sessionmaker() as s:
+        await seed(s)
+    deps = PipelineDeps(sessionmaker, registry, test_config, get_settings())
+    state = await run_step(deps, "technical", new_state("EUR_USD", Timeframe.D1, AS_OF))
+    real = pipeline_svc._technical_output
+
+    async def biased(bias: Bias) -> None:
+        async def fake(s: Any, session: AsyncSession) -> TechnicalOutput | None:
+            tech = await real(s, session)
+            assert tech is not None
+            return tech.model_copy(update={"technical_bias": bias})
+
+        monkeypatch.setattr(pipeline_svc, "_technical_output", fake)
+
+    await biased(Bias.BEARISH)
+    out = await run_step(deps, "risk", state)  # no signal in state
+    assert "risk" in out["ids"], out["errors"]
+    assert "unvalidated setup" in out["notes"]["risk"]
+    async with sessionmaker() as s:
+        run = await s.get(AgentRun, uuid.UUID(out["ids"]["risk"]))
+        assert run is not None
+        assert run.output_payload["direction"] == "SHORT"
+
+    await biased(Bias.NEUTRAL)
+    out = await run_step(deps, "risk", state)
+    assert "risk" not in out["ids"]
+    assert "no technical bias" in out["notes"]["risk"]
 
 
 async def test_pipeline_job(

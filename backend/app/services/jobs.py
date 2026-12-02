@@ -25,6 +25,7 @@ JOB_TYPES = frozenset(
         "news_score",
         "backtest",
         "pipeline",
+        "scan",
     }
 )
 

@@ -48,3 +48,7 @@ button.link { background: none; border: none; color: #cfd6df; text-align: left; 
 .login form { display: flex; flex-direction: column; gap: 0.6rem; }
 .chart { width: 100%; }
 .job { margin-top: 0.5rem; }
+.warn { background: #fff4e5; border: 1px solid #f0c36d; padding: 0.5rem 0.75rem; border-radius: 6px; }
+.setup th { text-align: left; font-weight: 600; width: 40%; }
+.setup.validated { border-left: 4px solid #2e9e57; padding-left: 0.75rem; }
+.setup.unvalidated { border-left: 4px solid #f0a020; padding-left: 0.75rem; }

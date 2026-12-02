@@ -255,6 +255,26 @@ export interface BacktestDetail extends BacktestSummary {
   result: BacktestResult;
 }
 
+export interface LeaderboardEntry {
+  backtest_id: string;
+  symbol: string;
+  asset_class: AssetClass;
+  strategy: string;
+  timeframe: Timeframe;
+  status: "VALIDATED" | "REJECTED";
+  checks_passed: number;
+  checks_total: number;
+  failed_checks: string[];
+  oos_sharpe: number | null;
+  oos_total_return: number | null;
+  oos_trades: number | null;
+  is_trades: number | null;
+  deflated_sharpe: number | null;
+  params: Record<string, unknown>;
+  data_end: string;
+  created_at: string;
+}
+
 export interface TradeOut {
   seq: number;
   segment: string;
@@ -349,6 +369,19 @@ export interface Gate {
   detail: string;
 }
 
+export interface TradeSetup {
+  direction: "LONG" | "SHORT";
+  entry_price: Decimal;
+  stop_loss: Decimal;
+  take_profit: TakeProfit[];
+  position_size: number;
+  risk_amount: Decimal;
+  risk_reward_ratio: number;
+  approved: boolean;
+  validated: boolean;
+  basis: string;
+}
+
 export interface Recommendation {
   id: string;
   symbol: string;
@@ -368,6 +401,7 @@ export interface Recommendation {
   agent_output_ids: Record<string, string>;
   disclaimer: string;
   created_at: string;
+  setup: TradeSetup | null;
 }
 
 export interface Replay {

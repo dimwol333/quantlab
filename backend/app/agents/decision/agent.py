@@ -12,7 +12,8 @@ Step 1 — gates:
 * validated_signal (HOLD, or WATCHLIST when a validated strategy exists and
   the score is near threshold): a VALIDATED backtest's current signal is
   LONG/SHORT and no older than ``max_signal_age_bars``
-* risk_approved (HOLD): Agent 7 approved the signal's trade. A drawdown breach
+* risk_approved (HOLD): Agent 7 approved the trade (the signal's, or the
+  unvalidated technical setup's when there is no signal). A drawdown breach
   always forces HOLD
 * risk_reward (HOLD): risk_reward_ratio >= ``min_risk_reward``
 * event_window (WATCHLIST): no HIGH-impact economic release for the pair's
@@ -44,6 +45,12 @@ Step 3 — action, first match wins:
 8. LONG / SHORT, using Agent 7's entry, stop, targets and size; entry_type is
    MARKET for a FRESH signal and LIMIT (at the reference price, no chasing)
    for an ACTIVE one
+
+Every recommendation also carries ``setup``: Agent 7's sized trade (entry,
+stop, targets, size, R:R) for the current direction. It is ``validated`` only
+when it follows an actionable VALIDATED signal; otherwise the pipeline sizes it
+from the technical bias and it is labelled as unvalidated, for study only. The
+action is decided by the gates above either way.
 """
 
 from __future__ import annotations
@@ -58,6 +65,7 @@ from app.agents.decision.models import (
     DecisionSnapshot,
     Gate,
     ScoreComponent,
+    TradeSetup,
 )
 from app.core.config import DecisionConfig
 from app.core.enums import AssetClass, Bias, ImpactLevel
@@ -71,7 +79,7 @@ def _clip(x: float) -> float:
 
 class DecisionAgent(Agent[DecisionInput, DecisionSnapshot, DecisionOutput]):
     name = "master_decision"
-    version = "1.0.0"
+    version = "1.1.0"
     schema_version = SCHEMA_VERSION
 
     def __init__(self, cfg: DecisionConfig) -> None:
@@ -154,7 +162,13 @@ class DecisionAgent(Agent[DecisionInput, DecisionSnapshot, DecisionOutput]):
         risk = snap.risk
         dd_breached = bool(risk and risk.drawdown_breached)
         if risk is None:
-            risk_ok, risk_detail = False, "no risk assessment (no actionable signal)"
+            risk_ok, risk_detail = False, "no risk assessment (no signal and no technical bias)"
+        elif signal_dir == 0:
+            failed = [c.name for c in risk.limit_checks if not c.passed]
+            risk_ok = risk.approved
+            risk_detail = "unvalidated setup: " + (
+                "all limit checks pass" if risk_ok else f"failed: {', '.join(failed)}"
+            )
         elif risk.direction.sign != signal_dir:
             risk_ok, risk_detail = False, "risk assessment direction differs from the signal"
         else:
@@ -297,6 +311,23 @@ class DecisionAgent(Agent[DecisionInput, DecisionSnapshot, DecisionOutput]):
             rr_ok,
         )
         trade = a in ("LONG", "SHORT") and risk is not None
+        setup = None
+        if risk is not None:
+            validated = sig_ok and risk.direction.sign == signal_dir
+            setup = TradeSetup(
+                direction=risk.direction.value,
+                entry_price=risk.entry_price,
+                stop_loss=risk.stop_loss,
+                take_profit=list(risk.take_profit_targets),
+                position_size=risk.units,
+                risk_amount=risk.actual_risk_amount,
+                risk_reward_ratio=rr,
+                approved=risk.approved,
+                validated=validated,
+                basis=f"validated {sig.strategy} signal"
+                if validated and sig
+                else "technical bias only; no validated strategy confirms this setup",
+            )
 
         reasoning.extend(
             f"{c.agent.capitalize()} [{c.output_id or 'missing'}]: {c.fact} -> "
@@ -311,6 +342,12 @@ class DecisionAgent(Agent[DecisionInput, DecisionSnapshot, DecisionOutput]):
         reasoning.extend(
             f"Gate {g.name}: {'PASS' if g.passed else 'FAIL'} — {g.detail}" for g in gates
         )
+        if setup is not None and not trade:
+            reasoning.append(
+                f"Setup for study ({setup.basis}): {setup.direction} at {setup.entry_price}, "
+                f"stop {setup.stop_loss}, R:R {setup.risk_reward_ratio:.2f}. "
+                f"Not a recommendation: the action is {a}."
+            )
         reasoning.append(f"Action {a}: {why}")
         if trade:
             assert risk is not None
@@ -340,6 +377,7 @@ class DecisionAgent(Agent[DecisionInput, DecisionSnapshot, DecisionOutput]):
             reasoning=reasoning,
             agent_output_ids=dict(sorted(ids.items())),
             disclaimer=cfg.disclaimer,
+            setup=setup,
         )
 
     def _action(

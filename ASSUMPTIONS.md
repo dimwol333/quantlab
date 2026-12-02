@@ -350,3 +350,19 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   (`GC=F`, `SI=F`) stand in for spot; levels sit slightly above spot. The
   fundamental agent has no macro series for XAU/XAG, so it reports a warning and
   scores only the USD side.
+- **A-126 Setups on every recommendation.** Without an actionable validated signal,
+  the pipeline sizes a setup in the direction of the technical bias (entry at the last
+  close, ATR stop, strongest structure level beyond entry as target) and Agent 8
+  attaches it as `setup` with `validated: false`. It is shown for study; the gates
+  still decide the action, so it never turns into LONG/SHORT by itself. A neutral
+  technical bias gives no setup. Replay compares only fields a stored recommendation
+  has, so older recommendations (without `setup`) still replay as reproducible.
+- **A-127 Three more strategies** (trend pullback, MACD trend, Bollinger reversion)
+  with small grids (8 to 16 combinations): a bigger grid would make the deflated
+  Sharpe check harsher, not easier. The validation thresholds are unchanged.
+- **A-128 Market scan** is one job that runs the backtests one after another (about
+  a second each), writing progress to the job. The leaderboard ranks the latest
+  backtest per symbol and strategy (scan or manual): validated first, then checks
+  passed, then holdout Sharpe. A symbol without usable data is reported once and
+  skipped. Celery's Redis visibility timeout is 12 h so a long scan is not delivered
+  twice.

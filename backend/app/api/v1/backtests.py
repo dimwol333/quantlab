@@ -14,7 +14,7 @@ from app.agents.strategy.strategies import STRATEGIES
 from app.api.deps import ConfigDep, CurrentUser, DispatcherDep, PageDep, RegistryDep, SessionDep
 from app.api.schemas import JobAccepted, Page
 from app.api.v1.market_data import enqueue_job
-from app.core.enums import Direction, Timeframe
+from app.core.enums import AssetClass, Direction, Timeframe
 from app.models import Backtest
 from app.services.backtests import BacktestService, strategy_catalog
 from app.services.symbols import get_symbol
@@ -186,6 +186,80 @@ async def list_backtests(
         limit=page.limit,
         offset=page.offset,
     )
+
+
+class ScanRequest(BaseModel):
+    timeframe: Timeframe = Field(default=Timeframe.D1, examples=["1d"])
+    asset_class: AssetClass | None = Field(default=None, description="STOCK, FX or both")
+    strategies: list[str] | None = Field(default=None, description="Default: all strategies")
+    symbols: list[str] | None = Field(default=None, description="Default: every active symbol")
+
+    @model_validator(mode="after")
+    def _check(self) -> ScanRequest:
+        unknown = set(self.strategies or []) - set(STRATEGIES)
+        if unknown:
+            raise ValueError(
+                f"unknown strategies {sorted(unknown)}; available: {sorted(STRATEGIES)}"
+            )
+        return self
+
+
+@router.post(
+    "/scan",
+    response_model=JobAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Backtest every strategy on every symbol (async job; can take hours)",
+)
+async def create_scan(
+    body: ScanRequest, session: SessionDep, dispatcher: DispatcherDep, user: CurrentUser
+) -> JobAccepted:
+    params = {
+        "timeframe": body.timeframe.value,
+        "asset_class": body.asset_class.value if body.asset_class else None,
+        "strategies": body.strategies,
+        "symbols": [s.upper() for s in body.symbols] if body.symbols else None,
+    }
+    return await enqueue_job(session, dispatcher, "scan", params, user.username)
+
+
+class LeaderboardEntry(BaseModel):
+    backtest_id: uuid.UUID
+    symbol: str
+    asset_class: AssetClass
+    strategy: str
+    timeframe: Timeframe
+    status: str
+    checks_passed: int
+    checks_total: int
+    failed_checks: list[str]
+    oos_sharpe: float | None = Field(description="Holdout (out-of-sample) Sharpe")
+    oos_total_return: float | None
+    oos_trades: int | None
+    is_trades: int | None
+    deflated_sharpe: float | None
+    params: dict[str, Any]
+    data_end: datetime
+    created_at: datetime
+
+
+@router.get(
+    "/leaderboard",
+    response_model=list[LeaderboardEntry],
+    summary="Latest backtest per symbol and strategy, best first",
+)
+async def leaderboard(
+    session: SessionDep,
+    registry: RegistryDep,
+    config: ConfigDep,
+    _: CurrentUser,
+    timeframe: Annotated[Timeframe, Query()] = Timeframe.D1,
+    asset_class: Annotated[AssetClass | None, Query()] = None,
+    status_: Annotated[str | None, Query(alias="status", examples=["VALIDATED"])] = None,
+) -> list[LeaderboardEntry]:
+    rows = await BacktestService(session, registry, config).leaderboard(
+        timeframe=timeframe, asset_class=asset_class, status=status_
+    )
+    return [LeaderboardEntry(**r) for r in rows]
 
 
 async def _get(

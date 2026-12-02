@@ -195,6 +195,39 @@ def test_gates(changes: dict[str, Any], action: str, why: str) -> None:
     assert out.take_profit == []
 
 
+def test_setup_is_always_shown_and_labelled() -> None:
+    # Validated signal -> the trade plan and the setup agree, setup.validated is true.
+    long = decide(snap())
+    assert long.action == "LONG"
+    assert long.setup is not None
+    assert long.setup.validated
+    assert long.setup.basis == f"validated {sig().strategy} signal"
+    assert long.setup.entry_price == long.entry_price
+
+    # No signal: the pipeline sizes a setup from the technical bias. The action
+    # stays below LONG/SHORT and the plan fields stay empty, but the setup is shown.
+    study = decide(snap(signal=None))
+    assert study.action in ("HOLD", "WATCHLIST")
+    assert study.entry_price is None
+    assert study.setup is not None
+    assert not study.setup.validated
+    assert study.setup.direction == "LONG"
+    assert (study.setup.stop_loss, study.setup.position_size) == (Decimal("95"), 200)
+    assert study.setup.risk_reward_ratio == 2.5
+    assert "technical bias only" in study.setup.basis
+    gate = next(g for g in study.gates if g.name == "risk_approved")
+    assert gate.passed
+    assert gate.detail.startswith("unvalidated setup")
+    assert any("Setup for study" in r for r in study.reasoning)
+
+    rejected = decide(snap(signal=None, risk=risk(approved=False)))
+    gate = next(g for g in rejected.gates if g.name == "risk_approved")
+    assert not gate.passed
+    assert "failed: max_total_open_risk" in gate.detail
+
+    assert decide(snap(signal=None, risk=None)).setup is None
+
+
 def test_score_thresholds_events_and_missing() -> None:
     # strategy 0.25 x 0.98 = 0.245 plus technical 0.25 x 0.01 = 0.2475 < 0.25 action threshold
     weak = decide(

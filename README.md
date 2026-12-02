@@ -93,9 +93,20 @@ Bollinger bands and support/resistance lines; run technical, forecast, fundament
 sentiment agents), News Center (every item links to its source), Strategy Lab (configure
 a parameter grid and run a backtest job), Backtesting Dashboard (checks, IS/holdout
 metrics, equity and drawdown, walk-forward, Monte Carlo, DSR, sensitivity heatmap,
-regimes, trade log), Portfolio Risk Monitor (paper portfolios, Agent 7 sizing and
-limits) and Trade Recommendations (pipeline runs, score breakdown, gates, full
-reasoning, replay). Nothing in the UI can place an order.
+regimes, trade log), Market Scan (backtest every strategy on every symbol for a
+timeframe and rank the results), Portfolio Risk Monitor (paper portfolios, Agent 7
+sizing and limits) and Trade Recommendations (pipeline runs on 1d/4h/1h, score
+breakdown, gates, full reasoning, replay).
+
+Every recommendation shows a **trade setup** (entry, stop, take-profit levels, R:R,
+size). It is marked *validated* only when a VALIDATED strategy's current signal backs
+it; otherwise it follows the technical bias and is labelled *unvalidated, for study*.
+The action (LONG/SHORT/WATCHLIST/HOLD) is still decided by the gates.
+
+Strategies: `ma_crossover_atr`, `rsi_mean_reversion`, `donchian_breakout`,
+`trend_pullback`, `macd_trend`, `bollinger_reversion`. Stocks have 1h/4h history for
+about the last two years (`ingest-all 4h --asset-class STOCK`); intraday FX needs OANDA.
+Nothing in the UI can place an order.
 
 Frontend development with hot reload (API from `docker compose up`):
 

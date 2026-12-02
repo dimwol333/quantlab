@@ -3,9 +3,49 @@ import { Link, useParams } from "react-router-dom";
 
 import { useJob, useRecommendation, useRecommendations, useReplay, useStartJob } from "../api/hooks";
 import { Chart } from "../components/Plot";
+import type { TradeSetup } from "../api/types";
 import { Badge, Card, Empty, ErrorBox, GateList, Loading, Reasoning, ScoreTable } from "../components/ui";
 import { scoreFigure } from "../lib/charts";
 import { dateTime, pct, price, signed } from "../lib/format";
+
+/** Entry/stop/targets for the current direction, labelled by whether a validated strategy backs it. */
+export function SetupCard({ setup, action }: { setup: TradeSetup | null; action: string }) {
+  if (!setup) {
+    return (
+      <Card title="Trade setup">
+        <p className="muted">No setup: no validated signal and the technical bias is neutral.</p>
+      </Card>
+    );
+  }
+  const actionable = setup.validated && (action === "LONG" || action === "SHORT");
+  return (
+    <Card title={actionable ? "Trade setup (validated)" : "Trade setup (unvalidated, for study)"}>
+      <div data-testid="setup" className={actionable ? "setup validated" : "setup unvalidated"}>
+        {!actionable ? (
+          <p className="warn" role="note">
+            {setup.validated
+              ? `Backed by a validated strategy, but the action is ${action}: see the gates below.`
+              : "No validated strategy confirms this setup. It follows the technical bias only and is not a recommendation to trade."}
+          </p>
+        ) : null}
+        <table>
+          <tbody>
+            <tr><th>Direction</th><td><Badge value={setup.direction} /></td></tr>
+            <tr><th>Entry</th><td>{price(setup.entry_price)}</td></tr>
+            <tr><th>Stop loss</th><td>{price(setup.stop_loss)}</td></tr>
+            {setup.take_profit.map((t) => (
+              <tr key={t.label}><th>Take profit {t.label}</th><td>{price(t.price)} ({t.r_multiple.toFixed(1)}R)</td></tr>
+            ))}
+            <tr><th>Risk : reward</th><td>{setup.risk_reward_ratio.toFixed(2)}</td></tr>
+            <tr><th>Size</th><td>{setup.position_size} units · risk {price(setup.risk_amount)}</td></tr>
+            <tr><th>Risk limits</th><td className={setup.approved ? "pos" : "neg"}>{setup.approved ? "pass" : "fail"}</td></tr>
+          </tbody>
+        </table>
+        <p className="muted">Basis: {setup.basis}</p>
+      </div>
+    </Card>
+  );
+}
 
 export function RecommendationList() {
   const [action, setAction] = useState("");
@@ -14,10 +54,11 @@ export function RecommendationList() {
   const start = useStartJob("/recommendations/run");
   const job = useJob(start.data?.job_id);
   const [runSymbol, setRunSymbol] = useState("");
+  const [runTf, setRunTf] = useState("1d");
 
   function run(e: FormEvent) {
     e.preventDefault();
-    start.mutate({ symbol: runSymbol, timeframe: "1d" });
+    start.mutate({ symbol: runSymbol, timeframe: runTf });
   }
   const recId = job.data?.result?.["recommendation_id"] as string | undefined;
 
@@ -27,6 +68,9 @@ export function RecommendationList() {
       <Card title="Run the pipeline for a symbol">
         <form onSubmit={run} className="form inline" aria-label="run pipeline">
           <input placeholder="symbol, e.g. EUR_USD" value={runSymbol} onChange={(e) => setRunSymbol(e.target.value.toUpperCase())} />
+          <select value={runTf} onChange={(e) => setRunTf(e.target.value)} aria-label="pipeline timeframe">
+            <option value="1d">1d</option><option value="4h">4h</option><option value="1h">1h</option>
+          </select>
           <button type="submit" disabled={!runSymbol || start.isPending}>Run pipeline</button>
         </form>
         {start.error ? <ErrorBox error={start.error} /> : null}
@@ -48,12 +92,13 @@ export function RecommendationList() {
           <Empty>No recommendations.</Empty>
         ) : (
           <table>
-            <thead><tr><th>As of</th><th>Symbol</th><th>Action</th><th>Score</th><th>Confidence</th><th>Entry</th><th>Stop</th><th>Failed gates</th></tr></thead>
+            <thead><tr><th>As of</th><th>Symbol</th><th>Action</th><th>Score</th><th>Confidence</th><th>Setup</th><th>Entry</th><th>Stop</th><th>Failed gates</th></tr></thead>
             <tbody>{list.data.items.map((r) => (
               <tr key={r.id}>
                 <td><Link to={`/recommendations/${r.id}`}>{dateTime(r.as_of)}</Link></td><td>{r.symbol}</td>
                 <td><Badge value={r.action} /></td><td>{signed(r.score)}</td><td>{pct(r.confidence_score)}</td>
-                <td>{price(r.entry_price)}</td><td>{price(r.stop_loss)}</td>
+                <td>{r.setup ? <>{r.setup.direction} <span className="muted">{r.setup.validated ? "validated" : "unvalidated"}</span></> : "—"}</td>
+                <td>{price(r.setup?.entry_price ?? r.entry_price)}</td><td>{price(r.setup?.stop_loss ?? r.stop_loss)}</td>
                 <td>{r.gates.filter((g) => !g.passed).map((g) => g.name).join(", ") || "—"}</td>
               </tr>
             ))}</tbody>
@@ -82,6 +127,7 @@ export function RecommendationDetail() {
           <p>Take profit: {r.take_profit.map((t) => `${t.label} ${price(t.price)}`).join(" · ")}</p>
         </Card>
       ) : null}
+      <SetupCard setup={r.setup} action={r.action} />
       <div className="grid2">
         <Card title="Score breakdown">
           <Chart testId="score" figure={scoreFigure(r.score_breakdown)} />

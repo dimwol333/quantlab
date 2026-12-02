@@ -66,6 +66,26 @@ class ScoreComponent(AgentModel):
     fact: str
 
 
+class TradeSetup(AgentModel):
+    """Agent 7's sized trade for the current direction, shown on every recommendation.
+
+    ``validated`` is true only when a VALIDATED strategy's current signal points
+    the same way; otherwise the setup follows the technical bias alone and is
+    for study, not a recommendation to trade.
+    """
+
+    direction: str = Field(description="LONG | SHORT")
+    entry_price: Decimal
+    stop_loss: Decimal
+    take_profit: list[TakeProfit]
+    position_size: int
+    risk_amount: Decimal
+    risk_reward_ratio: float
+    approved: bool = Field(description="Agent 7 limit checks passed")
+    validated: bool
+    basis: str
+
+
 class DecisionOutput(AgentOutput):
     asset_class: AssetClass
     timeframe: Timeframe
@@ -82,3 +102,6 @@ class DecisionOutput(AgentOutput):
     reasoning: list[str]
     agent_output_ids: dict[str, str]
     disclaimer: str
+    setup: TradeSetup | None = Field(
+        default=None, description="Sized setup for the current direction (validated or not)"
+    )

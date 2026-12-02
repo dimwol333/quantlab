@@ -57,6 +57,9 @@ def create_celery() -> Celery:
         enable_utc=True,
         task_acks_late=True,
         worker_prefetch_multiplier=1,
+        # Redis re-delivers unacknowledged tasks after this many seconds. Market
+        # scans run for hours, so keep it well above the longest job.
+        broker_transport_options={"visibility_timeout": 12 * 3600},
         result_expires=86400,
         beat_schedule=build_beat_schedule(
             get_yaml_config().market_data.schedule, get_yaml_config().decision.pipeline_cron

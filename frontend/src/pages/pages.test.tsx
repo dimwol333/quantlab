@@ -239,6 +239,61 @@ describe("backtesting dashboard", () => {
   });
 });
 
+describe("market scan", () => {
+  const entry = (over: Record<string, unknown>) => ({
+    backtest_id: "bt-1", symbol: "AAPL", asset_class: "STOCK", strategy: "trend_pullback", timeframe: "1d",
+    status: "VALIDATED", checks_passed: 8, checks_total: 8, failed_checks: [], oos_sharpe: 1.234,
+    oos_total_return: 0.18, oos_trades: 42, is_trades: 160, deflated_sharpe: 0.97, params: {},
+    data_end: "2026-12-01T00:00:00Z", created_at: "2026-12-02T00:00:00Z", ...over,
+  });
+
+  it("runs a scan, shows progress and ranks results", async () => {
+    let polls = 0;
+    const fetchMock = mockFetch({
+      [`GET ${V1}/backtests/leaderboard`]: (url: URL) => ({
+        body: url.searchParams.get("status") === "VALIDATED" ? [entry({})] : polls >= 2 ? [entry({}),
+          entry({ backtest_id: "bt-3", symbol: "GBP_USD", status: "REJECTED", checks_passed: 2 }),
+          entry({ backtest_id: "bt-2", symbol: "EUR_USD", strategy: "macd_trend", status: "REJECTED",
+            checks_passed: 5, failed_checks: ["deflated_sharpe", "walk_forward_efficiency"], oos_sharpe: null })] : [entry({}),
+          entry({ backtest_id: "bt-2", symbol: "EUR_USD", strategy: "macd_trend", status: "REJECTED",
+            checks_passed: 5, failed_checks: ["deflated_sharpe", "walk_forward_efficiency"], oos_sharpe: null })],
+      }),
+      [`POST ${V1}/backtests/scan`]: () => ({ status: 202, body: { job_id: "scan-1", status: "PENDING", poll_url: "" } }),
+      [`GET ${V1}/jobs/scan-1`]: () => ({ body: { id: "scan-1", job_type: "scan", params: {}, error: null,
+        created_at: "", finished_at: null,
+        ...(++polls < 2 ? { status: "RUNNING", result: { done: 3, total: 10, VALIDATED: 1, REJECTED: 2, ERROR: 0 } }
+          : { status: "SUCCEEDED", result: { done: 10, total: 10, VALIDATED: 1, REJECTED: 8, ERROR: 1 } }) } }),
+    });
+    renderApp("/scan");
+    const table = await screen.findByTestId("leaderboard");
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByText(/1 of 2 validated/)).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "trend_pullback" })).toHaveAttribute("href", "/backtests/bt-1");
+    expect(within(table).getByText("deflated_sharpe, walk_forward_efficiency")).toBeInTheDocument();
+    expect(within(table).getByText("5/8")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("timeframe"), "4h");
+    await userEvent.selectOptions(screen.getByLabelText("markets"), "FX");
+    await userEvent.click(screen.getByRole("button", { name: "Run scan" }));
+    expect(await screen.findByText(/3 \/ 10 backtests/)).toBeInTheDocument();
+    expect(await screen.findByText(/10 \/ 10 backtests/, undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByTestId("scan-status")).toHaveTextContent("Scan SUCCEEDED");
+    // the table reloads when the scan ends
+    await waitFor(() => expect(within(screen.getByTestId("leaderboard")).getAllByRole("row")).toHaveLength(4));
+    const post = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/backtests/scan"));
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ timeframe: "4h", asset_class: "FX" });
+
+    await userEvent.click(screen.getByRole("checkbox"));
+    await waitFor(() => expect(within(screen.getByTestId("leaderboard")).getAllByRole("row")).toHaveLength(2));
+  });
+
+  it("shows an empty state", async () => {
+    mockFetch({ [`GET ${V1}/backtests/leaderboard`]: [] });
+    renderApp("/scan");
+    expect(await screen.findByText(/No backtests on this timeframe yet/)).toBeInTheDocument();
+  });
+});
+
 describe("risk monitor", () => {
   it("shows portfolios, records positions and assesses a trade", async () => {
     const fetchMock = mockFetch({
@@ -300,8 +355,12 @@ describe("recommendations", () => {
     });
     renderApp("/recommendations");
     expect(await screen.findByText("event_risk")).toBeInTheDocument();
+    expect(screen.getByText("validated")).toBeInTheDocument();
     await userEvent.type(screen.getByPlaceholderText(/symbol, e.g./), "eur_usd");
+    await userEvent.selectOptions(screen.getByLabelText("pipeline timeframe"), "4h");
     await userEvent.click(screen.getByRole("button", { name: "Run pipeline" }));
+    const runCall = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/recommendations/run"));
+    expect(JSON.parse(String((runCall?.[1] as RequestInit).body))).toEqual({ symbol: "EUR_USD", timeframe: "4h" });
     expect(await screen.findByRole("link", { name: "open recommendation" })).toHaveAttribute("href", "/recommendations/rec-1");
     expect(screen.getByTestId("pipeline-status")).toHaveTextContent("SUCCEEDED");
     await userEvent.selectOptions(screen.getByLabelText("action"), "SHORT");
@@ -326,8 +385,38 @@ describe("recommendations", () => {
     expect(screen.getByText(/→ WATCHLIST/)).toBeInTheDocument();
     expect(screen.getByText("Technical bias bullish.")).toBeInTheDocument();
     expect(screen.getByText("Research only. Not investment advice.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Trade setup (validated)" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Replay from stored outputs" }));
     expect(await screen.findByTestId("replay")).toHaveTextContent("Reproducible");
+  });
+
+  it("shows an unvalidated setup for study on a HOLD", async () => {
+    mockFetch({
+      [`GET ${V1}/recommendations/rec-3`]: { ...fx.recommendation, id: "rec-3", action: "HOLD",
+        setup: { ...fx.recommendation.setup!, direction: "SHORT", validated: false, approved: false,
+          basis: "technical bias only; no validated strategy confirms this setup" } },
+    });
+    renderApp("/recommendations/rec-3");
+    const setup = await screen.findByTestId("setup");
+    expect(screen.getByRole("heading", { name: "Trade setup (unvalidated, for study)" })).toBeInTheDocument();
+    expect(setup).toHaveTextContent("No validated strategy confirms this setup");
+    expect(setup).toHaveTextContent("Entry1.082");
+    expect(setup).toHaveTextContent("Stop loss1.07");
+    expect(setup).toHaveTextContent("Take profit TP11.1 (1.5R)");
+    expect(setup).toHaveTextContent("Risk limitsfail");
+    expect(screen.queryByText(/Trade plan/)).not.toBeInTheDocument();
+  });
+
+  it("explains a missing setup and a validated setup held back by gates", async () => {
+    mockFetch({
+      [`GET ${V1}/recommendations/rec-4`]: { ...fx.recommendation, id: "rec-4", action: "HOLD", setup: null },
+      [`GET ${V1}/recommendations/rec-5`]: { ...fx.recommendation, id: "rec-5", action: "WATCHLIST" },
+    });
+    const first = renderApp("/recommendations/rec-4");
+    expect(await screen.findByText(/technical bias is neutral/)).toBeInTheDocument();
+    first.unmount();
+    renderApp("/recommendations/rec-5");
+    expect(await screen.findByText(/Backed by a validated strategy, but the action is WATCHLIST/)).toBeInTheDocument();
   });
 
   it("reports a non-reproducible replay for a HOLD", async () => {

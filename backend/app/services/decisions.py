@@ -441,9 +441,9 @@ class DecisionServices:
         out = DecisionAgent(self.config.decision).run(inp, snap)
         recomputed = out.model_dump(mode="json")
         stored = rec.output
-        diffs = sorted(
-            k for k in set(recomputed) | set(stored) if recomputed.get(k) != stored.get(k)
-        )
+        # Fields added to the output after this recommendation was stored (for
+        # example ``setup``) are not part of what it promised; compare the rest.
+        diffs = sorted(k for k in stored if recomputed.get(k) != stored.get(k))
         return {
             "reproducible": not diffs and same_inputs,
             "differences": diffs,
