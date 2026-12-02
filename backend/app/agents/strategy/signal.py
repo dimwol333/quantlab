@@ -1,0 +1,150 @@
+"""Current signal of a VALIDATED strategy (part of Agent 5).
+
+The validated parameters run through the backtest engine on the latest bars
+(zero costs, stops active). Then:
+
+* FRESH: an entry was signalled on the last bar's close, to fill at the next open
+* ACTIVE: a position opened by the strategy is still open (not exited or
+  stopped); ``age_bars`` counts bars since its signal bar
+* NONE: the strategy is flat
+
+Only data up to ``as_of`` is used.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+import numpy as np
+from pydantic import Field
+
+from app.agents.base import Agent, AgentInput, AgentModel, AgentOutput
+from app.agents.strategy.engine import CostModel, simulate
+from app.agents.strategy.strategies import PriceData, get_strategy
+from app.core.config import UnitRule
+from app.core.enums import AssetClass, Timeframe
+
+SCHEMA_VERSION = "1.0"
+_ZERO = CostModel(0, 0, 0, 0, 0, 0, 0, 0)
+
+
+class SignalInput(AgentInput):
+    schema_version: str = SCHEMA_VERSION
+    asset_class: AssetClass
+    timeframe: Timeframe
+    strategy: str
+    params: dict[str, Any]
+    backtest_id: uuid.UUID
+    backtest_status: str
+    deflated_sharpe: float
+
+
+class SignalSnapshot(AgentModel):
+    ts: list[datetime]
+    open: list[float]
+    high: list[float]
+    low: list[float]
+    close: list[float]
+
+
+class SignalOutput(AgentOutput):
+    asset_class: AssetClass
+    timeframe: Timeframe
+    strategy: str
+    params: dict[str, Any]
+    backtest_id: uuid.UUID
+    backtest_status: str
+    deflated_sharpe: float
+    direction: str = Field(description="LONG | SHORT | NONE")
+    state: str = Field(description="FRESH | ACTIVE | NONE")
+    age_bars: int | None
+    signal_bar_ts: datetime | None
+    stop_distance: float | None
+    reference_price: float
+    last_bar_ts: datetime
+    reasoning: list[str]
+
+
+class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
+    name = "strategy_signal"
+    version = "1.0.0"
+    schema_version = SCHEMA_VERSION
+
+    def run(self, inp: SignalInput, snap: SignalSnapshot) -> SignalOutput:
+        n = len(snap.ts)
+        if n < 3:
+            raise ValueError("not enough bars for a signal")
+        if snap.ts[-1] > inp.as_of:
+            raise ValueError("snapshot contains bars after as_of")
+        strat = get_strategy(inp.strategy)
+        params = type(strat).Params(**inp.params)
+        data = PriceData(
+            snap.ts,
+            *(np.array(x, dtype=np.float64) for x in (snap.open, snap.high, snap.low, snap.close)),
+        )
+        sig = strat.generate_signals(data, params)
+        sim = simulate(
+            data,
+            sig,
+            cost=_ZERO,
+            unit_rule=UnitRule(step=1, min=1),
+            risk_fraction=0.01,
+            initial_equity=1e12,
+            quote_to_account=np.ones(n),
+            rollovers=[0] * n,
+            start=0,
+            end=n - 1,
+        )
+        last = n - 1
+        open_trade = sim.trades[-1] if sim.trades and sim.trades[-1].exit_reason == "END" else None
+        want = int(sig.entry[last])
+        stop = float(sig.stop_distance[last])
+        direction, state, age, bar_ts, stop_d = "NONE", "NONE", None, None, None
+        reasoning: list[str] = []
+        reversing = open_trade is not None and want == -open_trade.direction
+        if want and np.isfinite(stop) and stop > 0 and (open_trade is None or reversing):
+            direction = "LONG" if want > 0 else "SHORT"
+            state, age, bar_ts, stop_d = "FRESH", 0, snap.ts[last], stop
+            reasoning.append(
+                f"{inp.strategy} signalled {direction} on the {snap.ts[last]:%Y-%m-%d %H:%M}Z "
+                f"close; fills at the next open"
+            )
+        elif open_trade is not None:
+            direction = "LONG" if open_trade.direction > 0 else "SHORT"
+            sig_bar = open_trade.entry_index - 1
+            state, age, bar_ts = "ACTIVE", last - sig_bar, snap.ts[sig_bar]
+            stop_d = abs(open_trade.entry_price - open_trade.stop_price)
+            reasoning.append(
+                f"{inp.strategy} {direction} position open since signal bar "
+                f"{bar_ts:%Y-%m-%d %H:%M}Z ({age} bars ago), stop {open_trade.stop_price:.6g}"
+            )
+        else:
+            reasoning.append(f"{inp.strategy} is flat at the last bar")
+        reasoning.append(
+            f"Backtest {inp.backtest_id} status {inp.backtest_status}, "
+            f"deflated Sharpe {inp.deflated_sharpe:.3f}, params {params.model_dump()}"
+        )
+        return SignalOutput(
+            schema_version=SCHEMA_VERSION,
+            symbol=inp.symbol,
+            as_of=inp.as_of,
+            data_sources=["ohlcv", f"backtest:{inp.backtest_id}"],
+            warnings=[],
+            asset_class=inp.asset_class,
+            timeframe=inp.timeframe,
+            strategy=inp.strategy,
+            params=params.model_dump(),
+            backtest_id=inp.backtest_id,
+            backtest_status=inp.backtest_status,
+            deflated_sharpe=inp.deflated_sharpe,
+            direction=direction,
+            state=state,
+            age_bars=age,
+            signal_bar_ts=bar_ts,
+            stop_distance=stop_d,
+            reference_price=float(snap.close[last]),
+            last_bar_ts=snap.ts[last],
+            reasoning=reasoning,
+        )

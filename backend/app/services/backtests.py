@@ -1,0 +1,390 @@
+"""Backtest service: load data, run Agent 5, persist the results."""
+
+from __future__ import annotations
+
+import bisect
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents.strategy.agent import BacktestAgent, BacktestResult
+from app.agents.strategy.models import BacktestInput, BacktestSnapshot
+from app.agents.strategy.strategies import STRATEGIES, get_strategy
+from app.core.config import YamlConfig
+from app.core.enums import AgentRunStatus, AssetClass, Direction, FxDailyAlignment, Timeframe
+from app.core.hashing import sha256_of
+from app.core.market_calendar import bar_end_time
+from app.core.timeutil import ensure_utc, utcnow
+from app.core.version import git_commit
+from app.models import (
+    OHLCV,
+    Backtest,
+    BacktestMetric,
+    EquityCurvePoint,
+    Strategy,
+    StrategyVersion,
+    Symbol,
+    TradeLog,
+)
+from app.providers.base import OHLCVProvider
+from app.providers.registry import ProviderRegistry
+from app.services.agent_runs import record_agent_run
+from app.services.risk import quote_currency
+from app.services.symbols import get_symbol
+
+_CHUNK = 1000
+METRIC_FIELDS = (
+    "total_return",
+    "cagr",
+    "sharpe",
+    "sortino",
+    "max_drawdown",
+    "profit_factor",
+    "expectancy",
+    "win_rate",
+    "avg_r_multiple",
+    "trade_count",
+    "exposure_pct",
+)
+
+
+class BacktestDataError(LookupError):
+    pass
+
+
+def _dec(x: float) -> Decimal:
+    return Decimal(repr(round(float(x), 10)))
+
+
+class BacktestService:
+    def __init__(
+        self, session: AsyncSession, registry: ProviderRegistry, config: YamlConfig
+    ) -> None:
+        self.session = session
+        self.registry = registry
+        self.config = config
+
+    def _alignment(self, source: str) -> FxDailyAlignment:
+        try:
+            provider = self.registry.get(source)
+        except KeyError:
+            return FxDailyAlignment.NY17
+        return (
+            provider.fx_daily_alignment
+            if isinstance(provider, OHLCVProvider)
+            else FxDailyAlignment.NY17
+        )
+
+    async def strategy_version(self, name: str) -> StrategyVersion:
+        cls = type(get_strategy(name))
+        strat = await self.session.scalar(select(Strategy).where(Strategy.name == name))
+        if strat is None:
+            strat = Strategy(name=name, description=cls.description)
+            self.session.add(strat)
+            await self.session.flush()
+        code = cls.code_hash()
+        ver = await self.session.scalar(
+            select(StrategyVersion).where(
+                StrategyVersion.strategy_id == strat.id,
+                StrategyVersion.version == cls.version,
+                StrategyVersion.code_hash == code,
+            )
+        )
+        if ver is None:
+            ver = StrategyVersion(
+                strategy_id=strat.id,
+                version=cls.version,
+                code_hash=code,
+                params_schema=cls.Params.model_json_schema(),
+                default_grid=cls.grid,
+            )
+            self.session.add(ver)
+            await self.session.flush()
+        return ver
+
+    async def _bars(
+        self,
+        sym: Symbol,
+        tf: Timeframe,
+        as_of: datetime,
+        start: datetime | None,
+        end: datetime | None,
+    ) -> list[OHLCV]:
+        stmt = select(OHLCV).where(
+            OHLCV.symbol_id == sym.id, OHLCV.timeframe == tf, OHLCV.ts <= as_of
+        )
+        if start is not None:
+            stmt = stmt.where(OHLCV.ts >= start)
+        if end is not None:
+            stmt = stmt.where(OHLCV.ts <= end)
+        rows = list(await self.session.scalars(stmt.order_by(OHLCV.ts)))
+        if rows:
+            align = self._alignment(rows[0].source)
+            rows = [r for r in rows if bar_end_time(sym.asset_class, tf, r.ts, align) <= as_of]
+        return rows
+
+    async def _conversion(
+        self,
+        quote: str,
+        ts: list[datetime],
+        closes: list[float],
+        sym: Symbol,
+        tf: Timeframe,
+        as_of: datetime,
+    ) -> list[float]:
+        acct = self.config.backtest.account_currency
+        if quote == acct:
+            return [1.0] * len(ts)
+        if sym.asset_class is AssetClass.FX and sym.base_currency == acct:
+            return [1.0 / c for c in closes]
+        for pair, invert in ((f"{quote}_{acct}", False), (f"{acct}_{quote}", True)):
+            other = await self.session.scalar(select(Symbol).where(Symbol.ticker == pair))
+            if other is None:
+                continue
+            bars = await self._bars(other, Timeframe.D1, as_of, None, None)
+            if not bars:
+                continue
+            # rate known at each bar = the latest daily close completed by then (no lookahead)
+            ends = [bar_end_time(other.asset_class, Timeframe.D1, b.ts) for b in bars]
+            out: list[float] = []
+            for t in ts:
+                i = bisect.bisect_right(ends, t) - 1
+                if i < 0:
+                    i = 0  # before the first known rate: use the earliest (documented)
+                v = float(bars[i].close)
+                out.append(1.0 / v if invert else v)
+            return out
+        raise BacktestDataError(
+            f"no {quote}->{acct} conversion series (need {quote}_{acct} or {acct}_{quote})"
+        )
+
+    async def run(
+        self,
+        *,
+        strategy: str,
+        ticker: str,
+        timeframe: Timeframe,
+        as_of: datetime,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        grid: dict[str, list[Any]] | None = None,
+        job_id: uuid.UUID | None = None,
+    ) -> tuple[Backtest, BacktestResult]:
+        as_of = ensure_utc(as_of)
+        sym = await get_symbol(self.session, ticker)
+        ver = await self.strategy_version(strategy)
+        rows = await self._bars(sym, timeframe, as_of, start, end)
+        if not rows:
+            raise BacktestDataError(f"{sym.ticker} {timeframe}: no completed bars")
+        adjusted = sym.asset_class is AssetClass.STOCK and all(
+            r.adj_close is not None for r in rows
+        )
+
+        def px(r: OHLCV, f: str) -> float:
+            v = getattr(r, f"adj_{f}") if adjusted else getattr(r, f)
+            return float(v)
+
+        ts = [r.ts for r in rows]
+        closes = [px(r, "close") for r in rows]
+        quote = quote_currency(sym)
+        q2a = await self._conversion(
+            quote, ts, [float(r.close) for r in rows], sym, timeframe, as_of
+        )
+        snap = BacktestSnapshot(
+            ts=ts,
+            open=[px(r, "open") for r in rows],
+            high=[px(r, "high") for r in rows],
+            low=[px(r, "low") for r in rows],
+            close=closes,
+            quote_to_account=q2a,
+            source=rows[-1].source,
+            adjusted=adjusted,
+        )
+        inp = BacktestInput(
+            symbol=sym.ticker,
+            as_of=as_of,
+            asset_class=sym.asset_class,
+            timeframe=timeframe,
+            quote_currency=quote,
+            account_currency=self.config.backtest.account_currency,
+            strategy=strategy,
+            strategy_version=f"{ver.version}+{ver.code_hash}",
+            grid=grid,
+        )
+        agent = BacktestAgent(self.config.backtest, self.config.risk, self.config.technical)
+        started = utcnow()
+        result = agent.process(inp, snap)
+        out = result.output
+        cfg_payload = {
+            "backtest": self.config.backtest.model_dump(mode="json"),
+            "risk": self.config.risk.model_dump(mode="json"),
+        }
+        run = await record_agent_run(
+            self.session,
+            agent_name=agent.name,
+            agent_version=agent.version,
+            schema_version=agent.schema_version,
+            symbol=sym.ticker,
+            timeframe=timeframe,
+            as_of=as_of,
+            input_payload={
+                "input": inp.model_dump(mode="json"),
+                "bars": len(ts),
+                "snapshot_sha256": sha256_of(snap.model_dump(mode="json")),
+                "config_sha256": sha256_of(cfg_payload),
+            },
+            output=out,
+            status=AgentRunStatus.SUCCESS,
+            started_at=started,
+            finished_at=utcnow(),
+            job_id=job_id,
+        )
+        bt = Backtest(
+            id=uuid.uuid4(),
+            strategy_version_id=ver.id,
+            symbol_id=sym.id,
+            timeframe=timeframe,
+            status=out.status,
+            params=out.best_params,
+            grid=grid or type(get_strategy(strategy)).grid,
+            config=cfg_payload,
+            data_start=out.data_start,
+            data_end=out.data_end,
+            holdout_start=out.holdout_start,
+            reasons=out.reasons,
+            summary=out.model_dump(mode="json"),
+            git_commit=git_commit(),
+            agent_run_id=run.id,
+            job_id=job_id,
+        )
+        self.session.add(bt)
+        await self.session.flush()
+        metric_rows = []
+        for segment, m in (
+            ("IN_SAMPLE", out.metrics_in_sample),
+            ("OUT_OF_SAMPLE", out.metrics_out_of_sample),
+            ("FULL", out.metrics_full),
+        ):
+            md = m.model_dump()
+            metric_rows += [
+                {
+                    "backtest_id": bt.id,
+                    "segment": segment,
+                    "name": k,
+                    "value": None if md[k] is None else float(md[k]),
+                }
+                for k in METRIC_FIELDS
+            ]
+        await self.session.execute(insert(BacktestMetric).values(metric_rows))
+        trades = [
+            {
+                "backtest_id": bt.id,
+                "seq": i,
+                "segment": t.segment,
+                "direction": Direction.LONG if t.direction > 0 else Direction.SHORT,
+                "entry_ts": t.entry_ts,
+                "exit_ts": t.exit_ts,
+                "units": t.units,
+                "entry_price": _dec(t.entry_price),
+                "exit_price": _dec(t.exit_price),
+                "stop_price": _dec(t.stop_price),
+                "gross_pnl": _dec(t.gross_pnl),
+                "costs": _dec(t.costs),
+                "net_pnl": _dec(t.net_pnl),
+                "r_multiple": t.r_multiple,
+                "exit_reason": t.exit_reason,
+            }
+            for i, t in enumerate(result.trades)
+        ]
+        for i in range(0, len(trades), _CHUNK):
+            await self.session.execute(insert(TradeLog).values(trades[i : i + _CHUNK]))
+        curve = [
+            {"backtest_id": bt.id, "ts": t, "equity": _dec(e), "drawdown": d}
+            for t, e, d in result.equity_curve
+        ]
+        for i in range(0, len(curve), _CHUNK):
+            await self.session.execute(insert(EquityCurvePoint).values(curve[i : i + _CHUNK]))
+        await self.session.commit()
+        return bt, result
+
+    # ------------------------------------------------------------------ reads
+
+    async def list_backtests(
+        self,
+        *,
+        ticker: str | None,
+        strategy: str | None,
+        status: str | None,
+        timeframe: Timeframe | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[tuple[Backtest, str, str]], int]:
+        stmt = (
+            select(Backtest, Symbol.ticker, Strategy.name)
+            .join(Symbol, Symbol.id == Backtest.symbol_id)
+            .join(StrategyVersion, StrategyVersion.id == Backtest.strategy_version_id)
+            .join(Strategy, Strategy.id == StrategyVersion.strategy_id)
+        )
+        if ticker:
+            stmt = stmt.where(Symbol.ticker == ticker.upper())
+        if strategy:
+            stmt = stmt.where(Strategy.name == strategy)
+        if status:
+            stmt = stmt.where(Backtest.status == status.upper())
+        if timeframe:
+            stmt = stmt.where(Backtest.timeframe == timeframe)
+        total = await self.session.scalar(select(func.count()).select_from(stmt.subquery()))
+        rows = await self.session.execute(
+            stmt.order_by(Backtest.created_at.desc()).limit(limit).offset(offset)
+        )
+        return [(b, t, s) for b, t, s in rows.all()], int(total or 0)
+
+    async def get(self, backtest_id: uuid.UUID) -> tuple[Backtest, str, str] | None:
+        row = (
+            await self.session.execute(
+                select(Backtest, Symbol.ticker, Strategy.name)
+                .join(Symbol, Symbol.id == Backtest.symbol_id)
+                .join(StrategyVersion, StrategyVersion.id == Backtest.strategy_version_id)
+                .join(Strategy, Strategy.id == StrategyVersion.strategy_id)
+                .where(Backtest.id == backtest_id)
+            )
+        ).first()
+        return None if row is None else (row[0], row[1], row[2])
+
+    async def trades(
+        self, backtest_id: uuid.UUID, limit: int, offset: int
+    ) -> tuple[list[TradeLog], int]:
+        base = select(TradeLog).where(TradeLog.backtest_id == backtest_id)
+        total = await self.session.scalar(select(func.count()).select_from(base.subquery()))
+        rows = await self.session.scalars(base.order_by(TradeLog.seq).limit(limit).offset(offset))
+        return list(rows), int(total or 0)
+
+    async def equity(
+        self, backtest_id: uuid.UUID, limit: int, offset: int
+    ) -> tuple[list[EquityCurvePoint], int]:
+        base = select(EquityCurvePoint).where(EquityCurvePoint.backtest_id == backtest_id)
+        total = await self.session.scalar(select(func.count()).select_from(base.subquery()))
+        rows = await self.session.scalars(
+            base.order_by(EquityCurvePoint.ts).limit(limit).offset(offset)
+        )
+        return list(rows), int(total or 0)
+
+
+def strategy_catalog() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": name,
+            "version": cls.version,
+            "code_hash": cls.code_hash(),
+            "description": cls.description,
+            "params_schema": cls.Params.model_json_schema(),
+            "default_grid": cls.grid,
+            "grid_combinations": len(cls.combinations()),
+        }
+        for name, cls in sorted(STRATEGIES.items())
+    ]

@@ -1,0 +1,26 @@
+# Agent 1 — market data behaviour.
+timeframes: ["1h", "4h", "1d"]
+
+# How far back a first backfill reaches when no explicit start is given.
+# yfinance serves 1h data for the last ~730 days only.
+backfill_lookback_days:
+  STOCK: {"1h": 700, "4h": 700, "1d": 7300}
+  FX: {"1h": 1095, "4h": 1825, "1d": 7300}
+
+# Incremental updates re-request this many bars before the last stored bar,
+# so late corrections from the provider are picked up.
+incremental_overlap_bars: 3
+
+calendar_lookback_days: 7
+calendar_lookahead_days: 30
+
+# Celery Beat schedules (cron, UTC).
+schedule:
+  ohlcv_1h_cron: "5 * * * *"
+  ohlcv_4h_cron: "10 */4 * * *"
+  ohlcv_1d_cron: "30 22 * * *"
+  calendars_cron: "15 */6 * * *"
+  gap_scan_cron: "45 3 * * *"
+  fundamentals_cron: "20 6 * * *"
+  macro_cron: "50 13 * * *"
+  news_cron: "*/30 * * * *"

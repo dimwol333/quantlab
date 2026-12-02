@@ -1,0 +1,45 @@
+# Agent 2 — technical analysis. Periods are in bars of the analysed timeframe.
+lookback_bars: 600          # bars loaded per run (most recent, completed at as_of)
+min_bars: 220               # fewer => run fails with "insufficient data" (SMA(200) + warm-up)
+
+indicators:
+  sma_fast: 20
+  sma_mid: 50
+  sma_slow: 200
+  rsi: 14
+  macd_fast: 12
+  macd_slow: 26
+  macd_signal: 9
+  atr: 14
+  adx: 14
+  bb_period: 20
+  bb_std: 2.0
+  vwap_daily_window: 20     # rolling VWAP window for daily stock bars (intraday = session VWAP)
+
+rsi_overbought: 70
+rsi_oversold: 30
+adx_trend_threshold: 20
+
+swing_window: 3             # bars on each side for a confirmed swing high/low
+
+support_resistance:
+  cluster_atr_mult: 0.5     # swing points within 0.5 x ATR form one level
+  half_life_bars: 100       # recency weight halves every 100 bars
+  max_levels: 3             # per side
+
+volatility:
+  percentile_lookback: 252
+  low_percentile: 0.33
+  high_percentile: 0.67
+
+volume:
+  relative_window: 20
+
+# Directional score weights (volume only for stocks; weights are renormalised).
+weights:
+  trend: 0.4
+  structure: 0.3
+  momentum: 0.3
+  volume: 0.1
+bias_threshold: 0.2
+gap_penalty_factor: 10      # quality = 1 - min(1, factor x missing_bars / bars)

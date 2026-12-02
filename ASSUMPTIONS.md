@@ -1,0 +1,329 @@
+# Assumptions and decisions
+
+Where the brief was ambiguous, the simplest sound option was chosen and recorded here.
+
+## Process
+
+- **A-01 Phases.** The brief's phase list was cut off. The six phases in
+  `docs/phases.md` were defined instead. Agent 7 (risk) comes before Agent 5
+  (backtesting) because backtest sizing uses Agent 7's rules.
+- **A-02 Versions.** "SQLAlchemy 2.0" is pinned to the latest 2.0.x (2.0.58),
+  not 2.1. pandas 3.1 / numpy 2.5 were chosen because vectorbt 1.2.2 (needed
+  in Phase 4, Python 3.12 compatible) requires pandas ≥ 3.0.3 and numpy ≥ 2.4.6.
+- **A-03 No frontend before Phase 6.** Following "leave later work out entirely".
+
+## Time and bars
+
+- **A-10 Bar timestamp = bar open time, UTC.**
+- **A-11 Stock sessions** follow the NYSE calendar (`exchange_calendars`, XNYS),
+  including holidays and early closes. 1h bars start at the session open
+  (09:30 ET), so they fall on :30 in UTC. The last bar of a session is
+  truncated at the close. 4h bars start at the open and at open+4h. Daily bars
+  are stamped with the session open.
+- **A-12 Stock 4h bars** are aggregated from 1h bars, because yfinance has no
+  4h interval. A 4h bar is emitted only if all of its 1h bars exist, so missing
+  data becomes a gap and never a thinner bar.
+- **A-13 FX week** runs Sunday 17:00 to Friday 17:00 New York time. FX holidays
+  are not modelled: bars missing around Christmas or New Year are recorded as gaps.
+- **A-14 FX alignment** depends on the source. OANDA uses `dailyAlignment=17`
+  (New York): 4h bars start at 17/21/01/05/09/13 NY and daily bars at 17:00 NY.
+  Alpha Vantage daily bars are stamped 00:00 UTC on the reported date.
+- **A-15 One source per series.** A (symbol, timeframe) series keeps the source
+  that built it. If that source is unavailable, ingestion fails with a clear
+  error instead of mixing sources with different alignment. To switch, delete
+  the series and backfill again.
+- **A-16 Only completed bars are stored.** A bar is dropped, with a warning,
+  if the provider flags it incomplete or if its end time is after `as_of`.
+- **A-17 Bars off the trading calendar are rejected**, not stored. Examples:
+  pre-market bars, weekend FX bars, and timestamps outside the requested window.
+- **A-18 Gaps** are checked only between the first and last stored bar of the
+  window; history before the first bar is "not loaded", not a gap. A gap is
+  marked resolved when a later ingest fills it. Nothing is forward-filled.
+- **A-19 Incremental updates** fetch again from `last_ts − 3 bars`
+  (configurable), so late provider corrections replace stored values (upsert).
+
+## Prices
+
+- **A-20 Raw and adjusted prices share one row.** `open..close` hold raw prices.
+  `adj_open..adj_close` hold split- and dividend-adjusted prices for stocks and
+  are NULL for FX. This keeps the required unique key `(symbol, timeframe, ts)`.
+  `GET /ohlcv?adjusted=true` returns the adjusted columns with `adjusted=true`.
+- **A-21 Yahoo prices** with `auto_adjust=False` are split-adjusted. Raw prices
+  are rebuilt by multiplying by later split ratios. Adjusted prices use the
+  CRSP/Yahoo method: multiply by `1 − dividend / previous close` for each later
+  dividend. Volume is stored raw (split-unadjusted).
+- **A-22 Adjustment refresh.** When an incremental update finds a new split or
+  dividend, the whole stored series is fetched again, because adjusted prices
+  before the action change.
+- **A-23 Precision.** Prices are `NUMERIC(24,10)`. Stock raw prices from Yahoo
+  floats are rounded to 6 dp and adjusted prices to 10 dp. The API serialises
+  decimals as strings.
+- **A-24 FX volume** is tick volume (`volume_type=TICK`). Alpha Vantage gives no
+  volume, so it is NULL.
+
+## Calendars
+
+- **A-30 Economic calendar.** Finnhub is tried first. Its economic calendar is
+  reported to be premium-only, and a 401/403 makes the adapter step aside. The
+  fallback is FRED release dates for a configured list of US releases, with
+  time of day (08:30 ET) and impact taken from `config/economic_calendar.yaml`.
+  The first provider that succeeds wins; providers are not merged.
+- **A-31 Not covered without Finnhub premium:** non-US releases and central-bank
+  meetings (FOMC, ECB, BoJ). This matters for the Phase 5 event gate on FX.
+- **A-32 Earnings time of day** is approximate: BMO 08:00 ET, AMC 16:30 ET,
+  DMH 12:00 ET, unknown 00:00 ET. `published_at` deliberately errs late; an
+  unknown hour is treated as end of day, which keeps point-in-time use safe.
+- **A-33 Universe-wide agent runs** (calendar ingestion) use `symbol = "ALL"`.
+
+## Audit, jobs, security
+
+- **A-40 Market-data agent runs** store the input, a fingerprint of the
+  provider batch (sha256 and count) and the full output. They do not store the
+  raw batch itself; the accepted bars are in `ohlcv`.
+- **A-41 Job state lives in the `jobs` table** (source of truth). Celery is only
+  the transport. A batch job (`ohlcv_update_all`) is FAILED only if every unit
+  failed; partial failures are listed in `result.errors`.
+- **A-42 Beat-triggered work creates job rows** (`created_by = "beat"`), so all
+  work is auditable the same way.
+- **A-43 Auth.** HS256 JWT access tokens and bcrypt password hashes. A single
+  admin is seeded from `ADMIN_USERNAME`/`ADMIN_PASSWORD` on every `migrate` run,
+  and the password is reset if it changed. Read endpoints need any
+  authenticated user; adding symbols needs an admin.
+- **A-44 Dev defaults.** Compose ships dev-only fallback secrets so
+  `docker compose up` works without a `.env`. With `APP_ENV=production` the
+  app refuses them: the JWT secret must be at least 32 bytes and the admin
+  password at least 16.
+- **A-45 Git commit hash** comes from the `GIT_COMMIT` env/build arg (default
+  `unknown`) and is stamped on every agent run.
+
+## Phase 2 — Technical and fundamental analysis
+
+- **A-50 TA-Lib conventions.** Indicators follow TA-Lib: EMA seeded with an SMA;
+  Wilder smoothing for RSI, ATR and ADX; TA-Lib's n−1 seed for DI sums; the MACD
+  fast EMA aligned to the slow one; Bollinger Bands with population std. The
+  tests compare against TA-Lib output stored in
+  `tests/fixtures/indicator_reference.json`, generated offline by
+  `generate_indicator_reference.py`. TA-Lib is not a runtime dependency.
+- **A-51 VWAP (stocks only).** Intraday VWAP is anchored to the NYSE session;
+  daily bars use a rolling 20-bar VWAP. VWAP uses the same prices as the rest
+  of the analysis (adjusted for stocks) with raw volume.
+- **A-52 Technical runs** use the last 600 completed bars at `as_of`; a bar is
+  used only after its close time. Fewer than 220 bars fails the run
+  (`InsufficientDataError`, recorded as FAILED, HTTP 422).
+- **A-53 Swings are confirmed** only once 3 bars after them exist, so the most
+  recent 3 bars never form a swing. This avoids lookahead.
+- **A-54 Indicator storage.** Per-bar indicator values are stored as JSON
+  floats in `indicators`, keyed by `params_hash` (a hash of the indicator
+  parameters). They are derived statistics, not prices or money. Price levels
+  in agent outputs (S/R, VWAP, swings) are Decimals rounded to instrument
+  precision: JPY pairs 3 dp, other FX 5, stocks 2 (4 below $1).
+- **A-55 Analysis runs are synchronous** (`POST /analysis/technical|fundamental`)
+  because they only read stored data. Data collection (SEC, FRED) runs as jobs.
+- **A-56 SEC publication time.** Company facts give only the filing date, so
+  `published_at` = 23:59:59 New York on that date. This is conservative: data
+  can appear later than it really was, never earlier.
+- **A-57 Annual data only.** Fundamentals use 10-K and 10-K/A facts with a
+  ~1-year duration, keyed by period end. For each period the value from the
+  latest filing at `as_of` wins, so restatements count only from when they
+  were filed. A higher-priority concept (config order) wins when several report
+  the same period.
+- **A-58 Split-safe EPS growth.** EPS growth takes both years from the same
+  10-K, which already restates them for any split. Historical P/E pairs the raw
+  close on fiscal year end with the EPS as filed for that year.
+- **A-59 Debt** = LongTermDebt (or LongTermDebtNoncurrent) + LongTermDebtCurrent
+  (or DebtCurrent). Leases and commercial paper are not included. EBITDA =
+  operating income + D&A. Shares for EV come from
+  `dei:EntityCommonStockSharesOutstanding`.
+- **A-60 Macro point-in-time.** Revised series (CPI, GDP, unemployment) use
+  ALFRED vintages: `published_at` = vintage start date, end of day New York.
+  Market series (policy rates, yields) use the current vintage with
+  `published_at` = observation date + a configured lag. If FRED refuses a
+  vintage request, the adapter falls back to the lag rule and emits a warning.
+- **A-61 Stale and missing macro series are excluded,** with a warning, never
+  substituted. No free FRED source was found for non-US 2-year yields, so the
+  yield-spread factors are unavailable except for pairs where both currencies
+  have one configured (currently none). Several OECD-sourced FRED series are
+  discontinued or lag badly; the `max_age_days` check catches this.
+- **A-62 Policy-rate series.** GBP, JPY and AUD use OECD "central bank rate"
+  series (monthly, lagged), so their stance updates late. USD and EUR use daily
+  official series (DFEDTARU, ECBDFR).
+
+## Phase 3 — News and sentiment
+
+- **A-70 FinBERT runs on ONNX Runtime.** ProsusAI/finbert is exported once with
+  `make finbert` (PyTorch and transformers in a separate one-off container)
+  into `./models/finbert`. The worker runs it with `onnxruntime` and
+  `tokenizers`, single-threaded on CPU for reproducible scores. This keeps
+  PyTorch (gigabytes) out of the application image. The model version is a
+  hash of `model.onnx` and is stored with every score.
+- **A-71 Without the model** articles are still ingested and deduplicated, but
+  no sentiment is computed; `GET /news/model` and the job results say why.
+  Scoring runs later (`POST /news/score`, or the next ingest). Agent 4 then
+  reads the most recent stored model version and adds a warning.
+- **A-72 Text is the feed excerpt.** RSS descriptions and Finnhub summaries are
+  stored; full article pages are not scraped (copyright and terms). FinBERT
+  scores "title. excerpt". Items without a publication time are skipped,
+  because point-in-time use needs one.
+- **A-73 LLM summariser and "temperature 0".** The optional summariser calls
+  Claude (`claude-opus-5-5`, effort `low`) through the official `anthropic`
+  SDK. Current Claude models reject sampling parameters, so `temperature=0`
+  cannot be sent. Determinism comes instead from a JSON schema on the output,
+  validation (it must cite only provided article ids), and storing the summary
+  once: replays read the stored text. Server-side refusal fallbacks are
+  enabled (`fallbacks: "default"`). Any rejection falls back to the extractive
+  summary with a warning. The extractive summary (title plus leading
+  sentences) is the default and needs no key.
+- **A-74 Agent runs stay deterministic.** LLM and FinBERT calls happen only in
+  the item-scoring step, whose outputs are stored. The per-asset aggregation
+  (Agent 4) reads stored rows only, so it reproduces exactly.
+- **A-75 Deduplication.** An article is a duplicate when it has the same
+  normalised content hash as a canonical article (any time), or a word
+  3-shingle Jaccard similarity of at least 0.85 with a canonical article
+  published within 48h. The earliest stored article stays canonical.
+  Duplicates are kept, linked via `duplicate_of`, but excluded from scoring
+  and aggregation. The same URL is never stored twice.
+- **A-76 FX direction.** An article that mentions both currencies of a pair (or
+  the pair itself) has an ambiguous direction for the pair and is excluded
+  from that pair's aggregate (counted in `ambiguous_excluded`).
+- **A-77 Entity matching is rule-based** (tickers, company core names, currency
+  keywords in `config/news.yaml`). It misses indirect mentions (products,
+  executives) and can over-match common words used as company names.
+
+## Phase 4 — Risk and strategy research
+
+- **A-80 Own backtest engine; vectorbt for verification.** Next-bar-open fills,
+  intrabar stops with gap handling, Agent 7 risk-based sizing on equity at
+  signal time, and FX swap need exact control, so the engine is a small
+  bar-by-bar loop. vectorbt 1.2.2 (pinned, Python 3.12 compatible) is a
+  test-only dependency: a test replays the engine's trades in vectorbt and
+  requires identical per-trade P&L. This keeps numba, scipy, plotly and
+  matplotlib out of the runtime image.
+- **A-81 Fills and costs.** A signal on bar t's close fills at bar t+1's open.
+  Each side pays half the spread plus slippage (stocks in bps, FX in pips),
+  stop exits included. A stop is checked from the entry bar on and fills at
+  `min(open, stop)` for longs (gap) and `max(open, stop)` for shorts.
+  Commission is max(minimum, per unit × units) per side. A reversal is an exit
+  and an entry at the same open. An open position at the end of the window
+  closes at the last close (`END`).
+- **A-82 FX swap** accrues per New York 17:00 rollover held, as calendar days:
+  a Friday-to-Monday hold accrues 3. This replaces the market's
+  Wednesday-triple convention with the same weekly total. Rates are annual
+  fractions of notional in `config/backtest.yaml`.
+- **A-83 Account currency and conversion.** Backtests run in USD. A JPY-quoted
+  pair converts P&L with 1/USD_JPY (its own close, or for crosses the latest
+  completed USD_JPY daily close). Before the first conversion bar the earliest
+  rate is used. Symbols without a conversion series are refused.
+- **A-84 Stocks are backtested on split/dividend-adjusted prices** (so splits
+  don't create false signals); FX on raw prices.
+- **A-85 Holdout and walk-forward.** The last 20% of bars are never used for
+  optimisation. Walk-forward runs only inside the in-sample part:
+  k = 5 rolling windows, 75% train and 25% test, test windows contiguous.
+  Indicators may warm up on earlier bars, but trades only open and close
+  inside each window.
+- **A-86 Parameter sensitivity** shifts one parameter at a time by ±20%,
+  rounding integers and moving them at least one step. Invalid combinations
+  (for example fast ≥ slow) are skipped. A failure is recorded as the
+  `parameter_stability` check. The heatmap uses the first two multi-valued
+  grid parameters.
+- **A-87 Monte Carlo** works on per-trade returns (net P&L / equity at entry)
+  of the full-period run with the selected parameters, with a fixed seed. The
+  drawdown limit uses the reshuffle distribution; bootstrap results are
+  reported alongside.
+- **A-88 Trial count for the DSR** is the number of valid grid combinations in
+  the final in-sample optimisation. Walk-forward re-optimisations are not
+  counted again, because they search the same grid.
+- **A-89 Strategy versions.** Each strategy class has a semantic `version` and a
+  hash of its source code. A `strategy_versions` row is created whenever either
+  changes. Backtests store that row, the parameters, grid, configuration, data
+  range and `GIT_COMMIT` (`make` passes `git rev-parse --short HEAD`).
+- **A-90 Portfolios and positions are paper records** used for risk limits. The
+  platform has no order or broker code. Closing a position books realised P&L
+  at the latest FX rate and updates equity and peak equity.
+- **A-91 Open-position risk** is the distance from the current price to the stop
+  on the loss side (0 once the stop is in profit). Currency exposure excludes
+  the account currency. Correlations use daily close-to-close returns over the
+  last 60 common days and need at least 40.
+
+## Phase 5 — Forecasting, master decision, pipeline
+
+- **A-100 Neutral band.** "Neutral = move within ±k × ATR" uses ATR(14) at the
+  origin as a fraction of price, over the whole horizon (k = 1.0 by default),
+  not scaled by √horizon.
+- **A-101 Calibration definition.** `calibrated` means at least 30
+  out-of-sample origins and an expected calibration error ≤ 0.10 on the pooled
+  bullish and bearish one-vs-rest predictions. Forecast confidence is Brier
+  skill against climatology, halved when not calibrated.
+- **A-102 Model selection** follows the spec literally: a model whose OOS
+  Brier is worse than the baseline's is dropped. With fewer evaluation origins
+  than the calibration minimum, only the baseline is used.
+- **A-103 Strategy signal state.** The validated parameters run through the
+  backtest engine, with stops active, up to `as_of`. FRESH = entry signalled on
+  the last close; ACTIVE = an open position (age in bars since its signal);
+  NONE = flat. Only signals up to `max_signal_age_bars` (3) are actionable. A
+  FRESH signal recommends a MARKET entry; an ACTIVE one a LIMIT at the
+  reference price, to avoid chasing.
+- **A-104 Validated backtests are used point-in-time:** only backtests whose
+  data ended by `as_of` (`data_end <= as_of`) count, so a historical decision
+  never uses research that saw later data.
+- **A-105 Component values** use each agent's documented bias and confidence
+  (sign × confidence) rather than raw scores, so every agent contributes on the
+  same [−1, 1] scale. A missing output contributes 0 (weights are not
+  renormalised, which is conservative) and is listed in warnings.
+- **A-106 Event gate.** HIGH-impact economic events for the pair's currencies
+  (stocks: USD) and the stock's earnings in [as_of − 2h, as_of + 24h], counting
+  only calendar rows retrieved by `as_of`. Blocking by an event alone gives
+  WATCHLIST.
+- **A-107 Freshness gate.** The last completed bar must have closed within
+  `stale_data_hours` (1d: 96h, to cover weekends), and each agent output must be
+  younger than its `max_output_age_hours`; a 90-day limit for fundamentals
+  reflects quarterly filings.
+- **A-108 Pipeline risk sizing.** The risk step sizes the strategy signal's
+  direction, using the signal's stop distance and the nearest technical
+  resistance (long) or support (short) as the structure target. Without a
+  portfolio it uses `default_equity` in USD. With no actionable signal, risk is
+  skipped and the risk gate fails (HOLD).
+- **A-109 Pipeline failure handling.** Every step except the decision records
+  its error and lets the pipeline continue, so the decision can explain a HOLD
+  (stale data, missing outputs). A failure in the decision step fails the job.
+  The Celery canvas is chain(start, market data, chord(technical | fundamental
+  | news, merge), signal, forecast, risk, decision, finish) with an error
+  callback. The same steps run inline for the CLI and tests.
+- **A-110 Replay.** `GET /recommendations/{id}/replay` re-runs Agent 8 on the
+  stored decision input and checks that the stored agent outputs (re-read by
+  id) are unchanged. `reproducible` is true only if both match.
+
+## Phase 6: frontend and end-to-end tests
+
+- **A-111 React 18.3.1**, as specified, with TanStack Query 5, React Router 7 and
+  Vite 8; every dependency is pinned exactly in `package.json` and `package-lock.json`.
+- **A-112 Plotly is lazy-loaded.** `plotly.js-dist-min` (~4.6 MB) loads in its own
+  chunk the first time a chart is shown, so the login page and tables load fast.
+  Unit tests replace the chart with a stub that records trace types; Playwright
+  checks the real SVG.
+- **A-113 JWT in `sessionStorage`.** The token lives for the browser tab only and
+  is dropped on any 401. No refresh tokens; log in again after `JWT_EXPIRE_MINUTES`.
+- **A-114 Same-origin API.** nginx serves the SPA and proxies `/api` and `/health`
+  to the API (`API_UPSTREAM`), so no CORS configuration is needed. The Vite dev
+  server proxies the same paths to `VITE_API_PROXY` (default `http://localhost:8000`).
+- **A-115 Decimals stay strings** in the client and are converted to numbers only
+  for drawing charts and formatting; trailing zeros are trimmed for display.
+- **A-116 Candlestick chart contents.** Last 300 bars (adjusted for stocks), SMA
+  20/50/200 and Bollinger bands from the stored indicator series, and the latest
+  Agent 2 support (green) and resistance (red) levels as dashed horizontal lines,
+  wider for stronger levels.
+- **A-117 Forecasts are run on demand** from the analysis page (the API stores
+  every run); there is no "latest forecast" view.
+- **A-118 Jobs are polled** once a second until they succeed or fail (backtests
+  and pipeline runs). No websockets.
+- **A-119 E2E data is synthetic and isolated.** Live providers are not reachable
+  from CI-like environments and real data would make tests non-deterministic, so
+  `make e2e` seeds a separate `quantlab_e2e` database (the seed refuses any name
+  not ending in `_e2e`) with seeded random-walk bars, example.com news and one
+  test event, all with source `synthetic-e2e`. Every agent output the tests check
+  is produced by the real agents via the API and worker. News is not scored in
+  E2E because the FinBERT model is not shipped in the repository.
+- **A-120 `make test` runs all three suites**: backend (lint, types, pytest),
+  frontend (tsc, Vitest with thresholds of 80% lines / 75% functions / 70%
+  branches) and Playwright E2E.
+- **A-121 Frontend image Node version** is 22.23.5: jsdom 31 requires Node
+  >= 22.22, and npm in the 22.12 image crashed during `npm ci`.

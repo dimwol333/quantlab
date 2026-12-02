@@ -1,0 +1,17 @@
+# Agent 7 — risk management. Fractions are of account equity.
+risk_per_trade: 0.01            # fixed-fractional sizing: risk 1% of equity per trade
+max_risk_per_trade: 0.02        # hard cap after rounding
+max_total_open_risk: 0.06       # open positions + the new one
+max_drawdown: 0.10              # peak-to-current; breached => every new recommendation is HOLD
+max_sector_exposure: 0.30       # stocks: notional per sector / equity
+max_currency_exposure: 3.0      # FX: net notional per currency / equity
+correlation:
+  lookback_days: 60
+  min_observations: 40
+  threshold: 0.70               # direction-adjusted correlation counted as "correlated"
+  max_correlated_risk: 0.03     # combined risk of correlated positions incl. the new one
+default_atr_multiple: 2.0
+take_profit_r: [1.0, 2.0]
+units:
+  STOCK: {step: 1, min: 1}      # whole shares
+  FX: {step: 1000, min: 1000}   # micro lots

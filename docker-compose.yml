@@ -1,0 +1,220 @@
+name: quantlab
+
+x-backend: &backend
+  image: quantlab-backend:dev
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+    args:
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+  env_file:
+    - path: .env
+      required: false
+  environment: &backend-env
+    APP_ENV: ${APP_ENV:-dev}
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-quantlab}:${POSTGRES_PASSWORD:-quantlab_dev_only}@db:5432/${POSTGRES_DB:-quantlab}
+    REDIS_URL: redis://redis:6379/0
+    APP_CONFIG_DIR: /config
+    GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    # Dev-only fallbacks so `docker compose up` works without a .env file.
+    # APP_ENV=production refuses these values.
+    JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-jwt-secret-change-me}
+    ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-dev-only-change-me}
+  volumes:
+    - ./backend:/app
+    - ./config:/config:ro
+    - ./models:/models:ro
+
+x-e2e-env: &e2e-env
+  <<: *backend-env
+  APP_ENV: test
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-quantlab}:${POSTGRES_PASSWORD:-quantlab_dev_only}@db:5432/quantlab_e2e
+  REDIS_URL: redis://redis:6379/1
+  JWT_SECRET: e2e-only-jwt-secret-not-for-production-use
+  ADMIN_USERNAME: admin
+  ADMIN_PASSWORD: e2e-admin-password
+  OANDA_API_TOKEN: ""
+  ALPHAVANTAGE_API_KEY: ""
+  FINNHUB_API_KEY: ""
+  FRED_API_KEY: ""
+  SEC_USER_AGENT: ""
+  ANTHROPIC_API_KEY: ""
+
+services:
+  db:
+    image: timescale/timescaledb:2.17.2-pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quantlab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantlab_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-quantlab}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      # -h localhost: only passes once init scripts finished and TCP is up.
+      test: ["CMD-SHELL", "pg_isready -h localhost -p 5432"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7.4.1-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *backend
+    command: ["sh", "-c", "alembic upgrade head && python -m app.cli bootstrap"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  frontend:
+    image: quantlab-frontend:dev
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: web
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      api: {condition: service_healthy}
+
+  test:
+    <<: *backend
+    profiles: ["test"]
+    environment:
+      <<: *backend-env
+      APP_ENV: test
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-quantlab}:${POSTGRES_PASSWORD:-quantlab_dev_only}@db:5432/quantlab_test
+      JWT_SECRET: test-only-jwt-secret-not-for-production-use
+      ADMIN_PASSWORD: test-admin-password
+      OANDA_API_TOKEN: ""
+      ALPHAVANTAGE_API_KEY: ""
+      FINNHUB_API_KEY: ""
+      FRED_API_KEY: ""
+      SEC_USER_AGENT: ""
+      ANTHROPIC_API_KEY: ""
+    command: ["sh", "/app/scripts/test.sh"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  # Frontend unit tests (type-check + Vitest with coverage); part of `make test`.
+  frontend-test:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: test
+    profiles: ["test"]
+
+  # ---- End-to-end profile (`make e2e`): isolated quantlab_e2e database with
+  # SYNTHETIC data, its own API/worker (Redis db 1) and the built frontend.
+  e2e-seed:
+    <<: *backend
+    profiles: ["e2e"]
+    environment:
+      <<: *e2e-env
+      PYTHONPATH: /app
+    command: ["python", "scripts/e2e_seed.py"]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
+  api-e2e:
+    <<: *backend
+    profiles: ["e2e"]
+    environment: *e2e-env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      e2e-seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  worker-e2e:
+    <<: *backend
+    profiles: ["e2e"]
+    environment: *e2e-env
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    depends_on:
+      e2e-seed: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  frontend-e2e:
+    image: quantlab-frontend:dev
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: web
+    profiles: ["e2e"]
+    environment:
+      API_UPSTREAM: http://api-e2e:8000
+    depends_on:
+      api-e2e: {condition: service_healthy}
+      worker-e2e: {condition: service_started}
+
+  e2e:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: e2e
+    profiles: ["e2e"]
+    ipc: host
+    environment:
+      E2E_BASE_URL: http://frontend-e2e
+      E2E_USERNAME: admin
+      E2E_PASSWORD: e2e-admin-password
+    depends_on:
+      frontend-e2e: {condition: service_started}
+
+  # One-off: export ProsusAI/finbert to ONNX into ./models/finbert (`make finbert`).
+  # Needs internet access to huggingface.co and download.pytorch.org.
+  finbert-export:
+    build:
+      context: docker/finbert
+    profiles: ["models"]
+    volumes:
+      - ./models:/models
+
+volumes:
+  pgdata:

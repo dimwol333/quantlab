@@ -1,0 +1,109 @@
+import { useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+
+import { useJob, useRecommendation, useRecommendations, useReplay, useStartJob } from "../api/hooks";
+import { Chart } from "../components/Plot";
+import { Badge, Card, Empty, ErrorBox, GateList, Loading, Reasoning, ScoreTable } from "../components/ui";
+import { scoreFigure } from "../lib/charts";
+import { dateTime, pct, price, signed } from "../lib/format";
+
+export function RecommendationList() {
+  const [action, setAction] = useState("");
+  const [symbol, setSymbol] = useState("");
+  const list = useRecommendations({ action: action || undefined, symbol: symbol || undefined });
+  const start = useStartJob("/recommendations/run");
+  const job = useJob(start.data?.job_id);
+  const [runSymbol, setRunSymbol] = useState("");
+
+  function run(e: FormEvent) {
+    e.preventDefault();
+    start.mutate({ symbol: runSymbol, timeframe: "1d" });
+  }
+  const recId = job.data?.result?.["recommendation_id"] as string | undefined;
+
+  return (
+    <div>
+      <h1>Trade Recommendations</h1>
+      <Card title="Run the pipeline for a symbol">
+        <form onSubmit={run} className="form inline" aria-label="run pipeline">
+          <input placeholder="symbol, e.g. EUR_USD" value={runSymbol} onChange={(e) => setRunSymbol(e.target.value.toUpperCase())} />
+          <button type="submit" disabled={!runSymbol || start.isPending}>Run pipeline</button>
+        </form>
+        {start.error ? <ErrorBox error={start.error} /> : null}
+        {job.data ? (
+          <p data-testid="pipeline-status">Job {job.data.id.slice(0, 8)}: <strong>{job.data.status}</strong>
+            {recId ? <> · <Link to={`/recommendations/${recId}`}>open recommendation</Link></> : null}</p>
+        ) : null}
+      </Card>
+      <div className="toolbar">
+        <label>Symbol<input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} /></label>
+        <label>Action
+          <select value={action} onChange={(e) => setAction(e.target.value)} aria-label="action">
+            <option value="">all</option><option>LONG</option><option>SHORT</option><option>WATCHLIST</option><option>HOLD</option>
+          </select>
+        </label>
+      </div>
+      <Card title="Recommendations">
+        {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : !list.data?.items.length ? (
+          <Empty>No recommendations.</Empty>
+        ) : (
+          <table>
+            <thead><tr><th>As of</th><th>Symbol</th><th>Action</th><th>Score</th><th>Confidence</th><th>Entry</th><th>Stop</th><th>Failed gates</th></tr></thead>
+            <tbody>{list.data.items.map((r) => (
+              <tr key={r.id}>
+                <td><Link to={`/recommendations/${r.id}`}>{dateTime(r.as_of)}</Link></td><td>{r.symbol}</td>
+                <td><Badge value={r.action} /></td><td>{signed(r.score)}</td><td>{pct(r.confidence_score)}</td>
+                <td>{price(r.entry_price)}</td><td>{price(r.stop_loss)}</td>
+                <td>{r.gates.filter((g) => !g.passed).map((g) => g.name).join(", ") || "—"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+export function RecommendationDetail() {
+  const { id } = useParams();
+  const rec = useRecommendation(id);
+  const replay = useReplay(id);
+  if (rec.isLoading) return <Loading />;
+  if (rec.error) return <ErrorBox error={rec.error} />;
+  const r = rec.data;
+  if (!r) return null;
+  return (
+    <div>
+      <h1>{r.symbol} {r.timeframe} <Badge value={r.action} /></h1>
+      <p className="muted">As of {dateTime(r.as_of)} · score {signed(r.score)} · confidence {pct(r.confidence_score)}</p>
+      {r.action === "LONG" || r.action === "SHORT" ? (
+        <Card title="Trade plan (research only)">
+          <p>{r.entry_type} entry {price(r.entry_price)} · stop {price(r.stop_loss)} · size {r.position_size} units</p>
+          <p>Take profit: {r.take_profit.map((t) => `${t.label} ${price(t.price)}`).join(" · ")}</p>
+        </Card>
+      ) : null}
+      <div className="grid2">
+        <Card title="Score breakdown">
+          <Chart testId="score" figure={scoreFigure(r.score_breakdown)} />
+        </Card>
+        <Card title="Gates"><GateList gates={r.gates} /></Card>
+      </div>
+      <Card title="Components"><ScoreTable components={r.score_breakdown} /></Card>
+      <Card title="Reasoning"><Reasoning lines={r.reasoning} /></Card>
+      <Card title="Agent outputs used" actions={
+        <button onClick={() => replay.mutate()} disabled={replay.isPending}>Replay from stored outputs</button>}>
+        <table><tbody>{Object.entries(r.agent_output_ids).map(([k, v]) => (
+          <tr key={k}><td>{k}</td><td className="mono">{v}</td></tr>
+        ))}</tbody></table>
+        {replay.error ? <ErrorBox error={replay.error} /> : null}
+        {replay.data ? (
+          <p data-testid="replay" className={replay.data.reproducible ? "pos" : "neg"}>
+            {replay.data.reproducible ? "Reproducible: recomputed decision matches the stored one."
+              : `Not reproducible: ${replay.data.differences.join(", ")}`}
+          </p>
+        ) : null}
+      </Card>
+      <p className="disclaimer">{r.disclaimer}</p>
+    </div>
+  );
+}

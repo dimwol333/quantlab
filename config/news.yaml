@@ -1,0 +1,51 @@
+# Agent 4 — news and sentiment.
+lookback_hours: 72                 # each ingest re-reads this window; URLs already stored are skipped
+http_user_agent: "QuantLab-research/0.3"
+
+# General feeds (official sources). Verify URLs before relying on them.
+rss_feeds:
+  - {name: fed_press, url: "https://www.federalreserve.gov/feeds/press_all.xml", publisher: Federal Reserve, category: central_bank}
+  - {name: ecb_press, url: "https://www.ecb.europa.eu/rss/press.html", publisher: European Central Bank, category: central_bank}
+
+# Per-ticker feeds (stocks in the universe). Yahoo's feed is unofficial: development only.
+ticker_feeds:
+  - {name: yahoo_headlines, url_template: "https://feeds.finance.yahoo.com/rss/2.0/headline?s={ticker}&region=US&lang=en-US", publisher: Yahoo Finance}
+
+dedup:
+  similarity_threshold: 0.85       # Jaccard similarity of word 3-shingles
+  window_hours: 48                 # compare against articles published within +/- this window
+  shingle_size: 3
+
+sentiment:
+  model_dir: /models/finbert       # model.onnx + tokenizer.json + config.json (make finbert)
+  max_length: 256
+  batch_size: 16
+
+summarizer:
+  kind: extractive                 # extractive | anthropic (needs ANTHROPIC_API_KEY)
+  max_chars: 400
+  anthropic_model: claude-opus-5-5
+  anthropic_effort: low            # short single-article summaries
+  anthropic_max_tokens: 4000
+
+impact:
+  high_keywords: [rate decision, interest rate, rate hike, rate cut, fomc, monetary policy, inflation,
+                  cpi, payrolls, nonfarm, gdp, earnings, guidance, merger, acquisition, bankruptcy,
+                  default, downgrade, upgrade, sec charges, lawsuit, recall, resigns, ceo]
+  medium_keywords: [revenue, profit, outlook, forecast, dividend, buyback, unemployment, pmi,
+                    retail sales, tariff, sanction, investigation, layoffs]
+
+currency_keywords:
+  USD: [dollar, greenback, federal reserve, fomc, powell, treasury yields]
+  EUR: [euro, eurozone, euro area, ecb, european central bank, lagarde]
+  GBP: [sterling, british pound, bank of england, boe]
+  JPY: [yen, bank of japan, boj]
+  AUD: [australian dollar, aussie dollar, reserve bank of australia, rba]
+
+aggregation:
+  window_hours: 72
+  half_life_hours: 24
+  impact_weights: {LOW: 0.5, MEDIUM: 1.0, HIGH: 2.0}
+  bias_threshold: 0.15
+  coverage_scale: 3.0              # coverage = 1 - exp(-sum_of_weights / scale)
+  max_items_in_output: 10

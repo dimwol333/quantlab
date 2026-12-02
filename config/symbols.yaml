@@ -1,0 +1,12 @@
+# Research universe. Synced into the `symbols` table by `python -m app.cli bootstrap`
+# and by the beat schedule. Stocks: tickers. FX: BASE_QUOTE.
+symbols:
+  - {ticker: AAPL, asset_class: STOCK, name: Apple Inc., exchange: NASDAQ, currency: USD, sector: Information Technology}
+  - {ticker: MSFT, asset_class: STOCK, name: Microsoft Corp., exchange: NASDAQ, currency: USD, sector: Information Technology}
+  - {ticker: JPM, asset_class: STOCK, name: JPMorgan Chase & Co., exchange: NYSE, currency: USD, sector: Financials}
+  - {ticker: XOM, asset_class: STOCK, name: Exxon Mobil Corp., exchange: NYSE, currency: USD, sector: Energy}
+  - {ticker: EUR_USD, asset_class: FX}
+  - {ticker: GBP_USD, asset_class: FX}
+  - {ticker: USD_JPY, asset_class: FX}
+  - {ticker: EUR_JPY, asset_class: FX}
+  - {ticker: AUD_USD, asset_class: FX}

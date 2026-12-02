@@ -1,0 +1,114 @@
+# QuantLab — research and decision support for FX and US stocks
+
+> **This is a research tool, not a trading bot.** It never places orders and never
+> connects to a broker for execution. Every output is research for a human to review.
+
+Status: **all 6 phases built** (eight agents, per-symbol pipeline, web UI, E2E tests).
+See `docs/phases.md`.
+
+## Quick start
+
+```bash
+cp .env.example .env        # optional: compose has dev-only defaults
+docker compose up -d --build
+```
+
+- Web app: http://localhost:3000 (React; nginx proxies `/api` to the API)
+- API docs: http://localhost:8000/docs
+- Health check: http://localhost:8000/health
+- Log in with `admin` / `dev-only-change-me`, or the values in your `.env`.
+
+```bash
+make test           # everything below, in order
+make test-backend   # ruff + ruff format --check + mypy + pytest with coverage (>= 85%)
+make test-frontend  # tsc + Vitest with coverage thresholds
+make e2e            # Playwright in Chromium against an isolated stack on SYNTHETIC data
+make logs
+make ingest SYMBOL=AAPL TF=1d
+make calendars
+```
+
+To call the API directly, first get a token, then start a backfill job and poll it:
+
+```bash
+TOKEN=$(curl -s -X POST localhost:8000/api/v1/auth/token \
+  -d "username=admin&password=dev-only-change-me" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+curl -s -X POST localhost:8000/api/v1/market-data/backfill -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"EUR_USD","timeframe":"1h"}'
+curl -s localhost:8000/api/v1/jobs/<job_id> -H "Authorization: Bearer $TOKEN"
+```
+
+Run the analysis agents (the series needs at least 220 daily bars):
+
+```bash
+curl -s -X POST localhost:8000/api/v1/analysis/technical -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"EUR_USD","timeframe":"1d"}'
+curl -s -X POST localhost:8000/api/v1/analysis/fundamentals/refresh -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbols":["AAPL"]}'
+curl -s -X POST localhost:8000/api/v1/analysis/fundamental -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"AAPL"}'
+```
+
+News sentiment needs the FinBERT model, exported once on a machine with internet access:
+
+```bash
+make finbert                      # writes ./models/finbert (model.onnx, tokenizer.json, config.json)
+curl -s -X POST localhost:8000/api/v1/news/refresh -H "Authorization: Bearer $TOKEN"
+curl -s -X POST localhost:8000/api/v1/news/sentiment -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"AAPL"}'
+```
+
+Research a strategy (async job; poll `/api/v1/jobs/{id}`, then read `/api/v1/backtests`), and size a trade:
+
+```bash
+curl -s -X POST localhost:8000/api/v1/backtests -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"strategy":"ma_crossover_atr","symbol":"EUR_USD","timeframe":"1d"}'
+curl -s -X POST localhost:8000/api/v1/risk/assess -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"EUR_USD","direction":"LONG","equity":"100000","account_currency":"USD"}'
+```
+
+Run the full per-symbol pipeline (market data → technical, fundamental and news in parallel →
+strategy signal → forecast → risk → decision) and read the recommendation:
+
+```bash
+curl -s -X POST localhost:8000/api/v1/recommendations/run -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"symbol":"EUR_USD","timeframe":"1d"}'
+curl -s "localhost:8000/api/v1/recommendations?symbol=EUR_USD" -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8000/api/v1/recommendations/<id>/replay -H "Authorization: Bearer $TOKEN"
+```
+
+## Web app
+
+Pages: Market Overview, Forex Analysis, Stock Analysis (candlesticks with SMA 20/50/200,
+Bollinger bands and support/resistance lines; run technical, forecast, fundamental and
+sentiment agents), News Center (every item links to its source), Strategy Lab (configure
+a parameter grid and run a backtest job), Backtesting Dashboard (checks, IS/holdout
+metrics, equity and drawdown, walk-forward, Monte Carlo, DSR, sensitivity heatmap,
+regimes, trade log), Portfolio Risk Monitor (paper portfolios, Agent 7 sizing and
+limits) and Trade Recommendations (pipeline runs, score breakdown, gates, full
+reasoning, replay). Nothing in the UI can place an order.
+
+Frontend development with hot reload (API from `docker compose up`):
+
+```bash
+cd frontend && npm ci && npm run dev    # http://localhost:5173, proxies /api to :8000
+```
+
+`make e2e` creates a separate `quantlab_e2e` database, fills it with clearly labelled
+synthetic bars, news and events (`backend/scripts/e2e_seed.py`, source `synthetic-e2e`),
+starts its own API, worker (Redis db 1) and frontend, runs Playwright, then stops them.
+Your `quantlab` database is never touched.
+
+## Documentation
+
+- `docs/architecture.md`: diagrams, the ingestion sequence, folder structure
+- `docs/erd.md`: database ERD
+- `ASSUMPTIONS.md`: every decision made where the brief was ambiguous
+- `DATA_SOURCES.md`: providers, keys, free-tier terms, how to add a provider
+- `docs/scoring.md`: confidence formulas, per agent
+
+## Corporate proxies
+
+If `docker compose build` fails with TLS errors behind an intercepting proxy, put
+the proxy's CA certificate (`*.crt`) in `docker/certs/`. The image trusts it at
+build time. The directory is git-ignored apart from `.gitkeep`.

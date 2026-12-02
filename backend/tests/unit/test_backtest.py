@@ -1,0 +1,455 @@
+"""Engine (hand-computed cases and a vectorbt cross-check), strategies, metrics, Agent 5."""
+
+from __future__ import annotations
+
+import math
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+import pandas as pd
+import pytest
+import vectorbt as vbt
+
+from app.agents.strategy.agent import BacktestAgent, InsufficientHistoryError
+from app.agents.strategy.engine import CostModel, rollover_counts, simulate
+from app.agents.strategy.metrics import compute_metrics, deflated_sharpe_ratio, max_drawdown
+from app.agents.strategy.models import BacktestInput, BacktestSnapshot
+from app.agents.strategy.strategies import (
+    STRATEGIES,
+    DonchianBreakout,
+    MaCrossoverAtr,
+    PriceData,
+    RsiMeanReversion,
+    Signals,
+    get_strategy,
+)
+from app.core.config import UnitRule, get_yaml_config
+from app.core.enums import AssetClass
+
+CFG = get_yaml_config()
+ZERO = CostModel(0, 0, 0, 0, 0, 0, 0, 0)
+T0 = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+def data(
+    o: list[float], h: list[float], lo: list[float], c: list[float], hours: int = 24
+) -> PriceData:
+    ts = [T0 + timedelta(hours=hours * i) for i in range(len(c))]
+    return PriceData(ts, *(np.array(x, dtype=float) for x in (o, h, lo, c)))
+
+
+def signals(
+    n: int, entries: dict[int, int], stop: float, xl: tuple[int, ...] = (), xs: tuple[int, ...] = ()
+) -> Signals:
+    e = np.zeros(n, dtype=np.int8)
+    for i, v in entries.items():
+        e[i] = v
+    exit_long = np.zeros(n, dtype=bool)
+    exit_short = np.zeros(n, dtype=bool)
+    exit_long[list(xl)] = True
+    exit_short[list(xs)] = True
+    return Signals(e, exit_long, exit_short, np.full(n, stop))
+
+
+def run(
+    d: PriceData,
+    s: Signals,
+    cost: CostModel = ZERO,
+    rule: UnitRule | None = None,
+    rollovers: list[int] | None = None,
+    q2a: float = 1.0,
+):  # type: ignore[no-untyped-def]
+    n = len(d)
+    return simulate(
+        d,
+        s,
+        cost=cost,
+        unit_rule=rule or UnitRule(step=1, min=1),
+        risk_fraction=0.01,
+        initial_equity=10_000,
+        quote_to_account=np.full(n, q2a),
+        rollovers=rollovers or [0] * n,
+        start=0,
+        end=n - 1,
+    )
+
+
+D1 = data(
+    o=[10, 10, 11, 12, 11, 13],
+    h=[10.5, 10.5, 12, 12.5, 11.5, 13.5],
+    lo=[9.5, 9.5, 10.5, 11.5, 8, 12.5],
+    c=[10, 10.5, 11.5, 12, 9, 13],
+)
+
+
+def test_next_open_fill_risk_sizing_and_stop() -> None:
+    sim = run(D1, signals(6, {1: 1}, 2.0))
+    (t,) = sim.trades
+    assert (t.entry_index, t.entry_price, t.units, t.stop_price) == (2, 11.0, 50, 9.0)
+    assert (t.exit_index, t.exit_price, t.exit_reason) == (4, 9.0, "STOP")
+    assert t.net_pnl == pytest.approx(-100)
+    assert t.r_multiple == pytest.approx(-1)
+    assert sim.equity.tolist() == pytest.approx([10_000, 10_000, 10_025, 10_050, 9_900, 9_900])
+    assert sim.in_position.tolist() == [False, False, True, True, False, False]
+
+
+def test_gap_through_stop_fills_at_open_and_short_side() -> None:
+    d = data(
+        o=[10, 10, 10, 13],
+        h=[10.2, 10.2, 10.5, 13.5],
+        lo=[9.8, 9.8, 9.5, 12.5],
+        c=[10, 10, 10.2, 13],
+    )
+    sim = run(d, signals(4, {1: -1}, 1.0))
+    (t,) = sim.trades
+    assert t.direction == -1
+    assert t.stop_price == 11.0
+    assert t.exit_price == 13.0
+    assert t.exit_reason == "STOP"
+    assert t.r_multiple == pytest.approx(-3.0)
+
+
+def test_exit_signal_reversal_costs_and_end() -> None:
+    d = data(o=[100] * 6, h=[101] * 6, lo=[99] * 6, c=[100, 100, 100, 100, 100, 100])
+    cost = CostModel(
+        half_spread_bps=5,
+        slippage_bps=5,
+        half_spread_abs=0,
+        slippage_abs=0,
+        commission_per_unit=0.01,
+        min_commission=1.0,
+        swap_long_annual=0,
+        swap_short_annual=0,
+    )
+    sim = run(d, signals(6, {0: 1, 2: -1}, 10.0), cost=cost)
+    first, second = sim.trades
+    assert first.entry_price == pytest.approx(100.1)
+    assert first.exit_price == pytest.approx(99.9)
+    assert first.exit_reason == "SIGNAL"
+    assert first.exit_index == 3
+    assert second.direction == -1
+    assert second.entry_index == 3
+    assert second.exit_reason == "END"
+    # units 10 (budget 100 / stop 10); commission max(1, 0.01 x 10) = 1 per side
+    assert first.units == 10
+    assert first.costs == pytest.approx(2.0)
+    assert first.net_pnl == pytest.approx(-0.2 * 10 - 2)
+    assert sim.equity[-1] == pytest.approx(10_000 + first.net_pnl + second.net_pnl)
+    exits = run(d, signals(6, {0: 1}, 10.0, xl=(1,)))
+    assert exits.trades[0].exit_index == 2
+    assert exits.trades[0].exit_reason == "SIGNAL"
+    nan_stop = run(
+        d,
+        Signals(
+            np.array([1, 0, 0, 0, 0, 0], dtype=np.int8),
+            np.zeros(6, bool),
+            np.zeros(6, bool),
+            np.full(6, np.nan),
+        ),
+    )
+    assert nan_stop.trades == []
+    too_small = run(d, signals(6, {0: 1}, 10.0), rule=UnitRule(step=1000, min=1000))
+    assert too_small.trades == []
+
+
+def test_fx_swap_and_conversion() -> None:
+    d = data(o=[1.0] * 4, h=[1.001] * 4, lo=[0.999] * 4, c=[1.0] * 4)
+    cost = CostModel(0, 0, 0, 0, 0, 0, swap_long_annual=-0.0365, swap_short_annual=0)
+    sim = run(
+        d,
+        signals(4, {0: 1}, 0.005),
+        cost=cost,
+        rule=UnitRule(step=1000, min=1000),
+        rollovers=[0, 1, 1, 1],
+        q2a=2.0,
+    )
+    (t,) = sim.trades
+    assert t.units == 10_000  # budget 100 / (0.005 x 2.0)
+    # held through rollovers at bars 2 and 3: 10,000 x 1.0 x 2.0 x 0.0365/365 x 2
+    assert t.costs == pytest.approx(4.0)
+    assert t.net_pnl == pytest.approx(-4.0)
+    assert t.risk_amount == pytest.approx(100.0)
+
+
+def test_rollover_counts_and_cost_model() -> None:
+    ts = [
+        datetime(2024, 1, 8, 21, tzinfo=UTC),
+        datetime(2024, 1, 8, 23, tzinfo=UTC),
+        datetime(2024, 1, 12, 21, tzinfo=UTC),
+        datetime(2024, 1, 14, 23, tzinfo=UTC),
+    ]
+    assert rollover_counts(ts, AssetClass.FX) == [0, 1, 3, 3]  # Fri->Sun accrues 3 days
+    assert rollover_counts(ts, AssetClass.STOCK) == [0, 0, 0, 0]
+    fx = CostModel.from_config(CFG.backtest.costs[AssetClass.FX], AssetClass.FX, "JPY")
+    assert fx.impact(150.0) == pytest.approx(0.8 * 0.01 / 2 + 0.2 * 0.01)
+    st = CostModel.from_config(CFG.backtest.costs[AssetClass.STOCK], AssetClass.STOCK, "USD")
+    assert st.impact(100.0) == pytest.approx(100 * 3 / 1e4)
+    assert st.swap_long_annual == 0
+    assert st.commission(0) == 0
+    assert st.commission(10) == 1.0
+    assert st.commission(1000) == 5.0
+
+
+def random_walk(n: int, seed: int) -> PriceData:
+    rng = np.random.default_rng(seed)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, n)))
+    o = np.concatenate([[c[0]], c[:-1]])
+    return PriceData(
+        [T0 + timedelta(days=i) for i in range(n)],
+        o,
+        np.maximum(o, c) * 1.002,
+        np.minimum(o, c) * 0.998,
+        c,
+    )
+
+
+def test_engine_matches_vectorbt_on_long_only_trades() -> None:
+    d = random_walk(800, 7)
+    p = MaCrossoverAtr.Params(fast=10, slow=30, atr_mult=1000.0, allow_short=False)
+    sig = MaCrossoverAtr().generate_signals(d, p)
+    sim = simulate(
+        d,
+        sig,
+        cost=ZERO,
+        unit_rule=UnitRule(step=1, min=1),
+        risk_fraction=0.5,
+        initial_equity=1e9,
+        quote_to_account=np.ones(800),
+        rollovers=[0] * 800,
+        start=0,
+        end=799,
+    )
+    assert len(sim.trades) > 10
+    price = d.open.copy()
+    entries, exits, size = np.zeros(800, bool), np.zeros(800, bool), np.full(800, np.nan)
+    for t in sim.trades:
+        entries[t.entry_index], size[t.entry_index] = True, t.units
+        exits[t.exit_index] = True
+        if t.exit_reason == "END":
+            price[t.exit_index] = d.close[t.exit_index]
+    pf = vbt.Portfolio.from_signals(
+        pd.Series(price),
+        entries=pd.Series(entries),
+        exits=pd.Series(exits),
+        size=pd.Series(size),
+        size_type="amount",
+        init_cash=1e12,
+        fees=0.0,
+    )
+    vbt_pnl = pf.trades.records_readable["PnL"].to_numpy()
+    ours = np.array([t.net_pnl for t in sim.trades])
+    np.testing.assert_allclose(ours, vbt_pnl, rtol=1e-9)
+
+
+# ----------------------------------------------------------------- strategies
+
+
+def test_strategy_signals_are_causal_and_correct() -> None:
+    d = random_walk(400, 11)
+    for name in STRATEGIES:
+        strat = get_strategy(name)
+        p = type(strat).Params()
+        full = strat.generate_signals(d, p)
+        cut = PriceData(d.ts[:300], d.open[:300], d.high[:300], d.low[:300], d.close[:300])
+        part = strat.generate_signals(cut, p)
+        assert (full.entry[:300] == part.entry).all(), name
+        assert (full.exit_long[:300] == part.exit_long).all(), name
+    c = np.array([10.0] * 25 + [12.0] + [10.0] * 5)
+    don = DonchianBreakout().generate_signals(
+        data(c.tolist(), (c + 0.1).tolist(), (c - 0.1).tolist(), c.tolist()),
+        DonchianBreakout.Params(allow_short=False),
+    )
+    assert np.flatnonzero(don.entry).tolist() == [25]
+    with pytest.raises(KeyError):
+        get_strategy("nope")
+
+
+def test_ma_and_rsi_signals() -> None:
+    c = np.array([10.0] * 10 + [11, 12, 13, 14, 15] + [14, 13, 12, 11, 10, 9, 8])
+    d = data(c.tolist(), (c + 0.5).tolist(), (c - 0.5).tolist(), c.tolist())
+    ma = MaCrossoverAtr().generate_signals(d, MaCrossoverAtr.Params(fast=2, slow=5, atr_period=3))
+    ups, downs = np.flatnonzero(ma.entry == 1), np.flatnonzero(ma.entry == -1)
+    assert ups.tolist() == [10]
+    assert len(downs) == 1
+    assert ma.exit_long[downs[0]]
+    rsi = RsiMeanReversion().generate_signals(
+        d, RsiMeanReversion.Params(period=3, band=30.0, atr_period=3)
+    )
+    assert (rsi.entry == -1).any()
+    assert rsi.exit_short.any()
+
+
+def test_combinations_skip_invalid_and_hash() -> None:
+    combos = MaCrossoverAtr.combinations({"fast": [10, 60], "slow": [50], "atr_mult": [2.0]})
+    assert [(p.fast, p.slow) for p in combos] == [(10, 50)]  # type: ignore[attr-defined]
+    assert len(MaCrossoverAtr.code_hash()) == 16
+    assert len(DonchianBreakout.combinations()) == 12
+
+
+# ----------------------------------------------------------------- metrics
+
+
+def test_metrics_and_drawdown() -> None:
+    sim = run(D1, signals(6, {1: 1}, 2.0))
+    m = compute_metrics(sim, D1.ts)
+    assert m.total_return == pytest.approx(-0.01)
+    assert m.max_drawdown == pytest.approx(150 / 10_050)
+    assert m.trade_count == 1
+    assert m.win_rate == 0
+    assert m.profit_factor == 0.0
+    assert m.avg_r_multiple == pytest.approx(-1)
+    assert m.exposure_pct == pytest.approx(2 / 6)
+    assert max_drawdown(np.array([])) == 0.0
+    flat = run(D1, signals(6, {}, 2.0))
+    fm = compute_metrics(flat, D1.ts)
+    assert fm.sharpe == 0
+    assert fm.profit_factor is None
+    assert fm.expectancy == 0
+
+
+def test_deflated_sharpe_properties() -> None:
+    rng = np.random.default_rng(0)
+    good = rng.normal(0.002, 0.01, 1000)
+    one, sr0 = deflated_sharpe_ratio(good, [0.2])
+    assert sr0 == 0.0
+    assert one > 0.99
+    many, sr0_many = deflated_sharpe_ratio(good, list(rng.normal(0, 0.1, 50)))
+    assert sr0_many > 0
+    assert many < one
+    noise, _ = deflated_sharpe_ratio(rng.normal(0, 0.01, 1000), list(rng.normal(0, 0.05, 20)))
+    assert noise < 0.95
+    assert deflated_sharpe_ratio(good[:2], [0.1]) == (0.0, 0.0)
+    # manual formula check, single trial
+    sr = good.mean() / good.std(ddof=1)
+    x = good - good.mean()
+    skew = (x**3).mean() / (x**2).mean() ** 1.5
+    kurt = (x**4).mean() / (x**2).mean() ** 2
+    z = sr * math.sqrt(999) / math.sqrt(1 - skew * sr + (kurt - 1) / 4 * sr**2)
+    from statistics import NormalDist
+
+    assert one == pytest.approx(NormalDist().cdf(z))
+
+
+# ----------------------------------------------------------------- agent
+
+
+def sine_snapshot(n: int = 3000, noise: float = 0.4) -> BacktestSnapshot:
+    rng = np.random.default_rng(3)
+    t = np.arange(n)
+    c = 100 + 15 * np.sin(2 * np.pi * t / 80) + rng.normal(0, noise, n)
+    o = np.concatenate([[c[0]], c[:-1]])
+    ts = [T0 + timedelta(days=int(i)) for i in t]
+    return BacktestSnapshot(
+        ts=ts,
+        open=o.tolist(),
+        high=(np.maximum(o, c) + 0.2).tolist(),
+        low=(np.minimum(o, c) - 0.2).tolist(),
+        close=c.tolist(),
+        quote_to_account=[1.0] * n,
+        source="syn",
+        adjusted=True,
+    )
+
+
+def agent(min_is: int = 40, min_oos: int = 10) -> BacktestAgent:
+    rej = CFG.backtest.rejection.model_copy(
+        update={"min_trades_in_sample": min_is, "min_trades_out_of_sample": min_oos}
+    )
+    return BacktestAgent(
+        CFG.backtest.model_copy(update={"rejection": rej}), CFG.risk, CFG.technical
+    )
+
+
+def inp(
+    snap: BacktestSnapshot, strategy: str = "ma_crossover_atr", grid: dict | None = None
+) -> BacktestInput:  # type: ignore[type-arg]
+    return BacktestInput(
+        symbol="SYN",
+        as_of=snap.ts[-1] + timedelta(days=1),
+        asset_class=AssetClass.STOCK,
+        timeframe="1d",
+        quote_currency="USD",
+        account_currency="USD",
+        strategy=strategy,
+        strategy_version="1.0.0+test",
+        grid=grid,
+    )
+
+
+GRID = {"fast": [5, 10], "slow": [20, 30], "atr_mult": [3.0, 4.0]}
+
+
+def test_agent_validates_a_real_edge() -> None:
+    snap = sine_snapshot()
+    res = agent().process(inp(snap, grid=GRID), snap)
+    out = res.output
+    assert out.status == "VALIDATED"
+    assert out.reasons == []
+    assert out.n_trials == 8
+    assert len(out.walk_forward) == 5
+    assert out.holdout_start == snap.ts[int(3000 * 0.8)]
+    assert out.metrics_out_of_sample.trade_count >= 10
+    assert out.deflated_sharpe > 0.95
+    assert out.heatmap is not None
+    assert len(out.heatmap.sharpe) == len(out.heatmap.y_values)
+    assert {"trend", "volatility"} == set(out.regimes)
+    assert len(res.equity_curve) == 3000
+    assert res.trades
+    assert {t.segment for t in res.trades} == {"IN_SAMPLE", "OUT_OF_SAMPLE"}
+    assert agent().run(inp(snap, grid=GRID), snap).model_dump_json() == out.model_dump_json()
+
+
+def test_agent_rejects_noise_with_reasons() -> None:
+    d = random_walk(1500, 5)
+    snap = BacktestSnapshot(
+        ts=d.ts,
+        open=d.open.tolist(),
+        high=d.high.tolist(),
+        low=d.low.tolist(),
+        close=d.close.tolist(),
+        quote_to_account=[1.0] * 1500,
+        source="syn",
+        adjusted=False,
+    )
+    out = BacktestAgent(CFG.backtest, CFG.risk, CFG.technical).run(
+        inp(snap, "donchian_breakout"), snap
+    )
+    assert out.status == "REJECTED"
+    assert any(r.startswith("min_trades_in_sample") for r in out.reasons)
+    assert len(out.checks) == 8
+
+
+def test_agent_guards() -> None:
+    small = sine_snapshot(n=200)
+    with pytest.raises(InsufficientHistoryError):
+        agent().run(inp(small), small)
+    snap = sine_snapshot(n=400)
+    late = inp(snap).model_copy(update={"as_of": snap.ts[10]})
+    with pytest.raises(ValueError, match="after as_of"):
+        agent().run(late, snap)
+    with pytest.raises(ValueError, match="no valid combination"):
+        agent().run(inp(snap, grid={"fast": [50], "slow": [20]}), snap)
+    with pytest.raises(ValueError, match="equal length"):
+        BacktestSnapshot(
+            ts=snap.ts,
+            open=[1.0],
+            high=[1.0],
+            low=[1.0],
+            close=[1.0],
+            quote_to_account=[1.0],
+            source="x",
+            adjusted=False,
+        )
+    short = agent().run(inp(snap, grid={"fast": [5], "slow": [20], "atr_mult": [3.0]}), snap)
+    assert short.heatmap is None
+    tiny_cfg = CFG.backtest.model_copy(
+        update={"walk_forward": CFG.backtest.walk_forward.model_copy(update={"windows": 20})}
+    )
+    no_wf = BacktestAgent(tiny_cfg, CFG.risk, CFG.technical).run(inp(snap, grid=GRID), snap)
+    assert no_wf.walk_forward == []
+    assert any("walk-forward" in w for w in no_wf.warnings)
+    for metric in ("cagr", "profit_factor"):
+        cfg = CFG.backtest.model_copy(update={"optimization_metric": metric})
+        assert (
+            BacktestAgent(cfg, CFG.risk, CFG.technical).run(inp(snap, grid=GRID), snap).best_params
+        )

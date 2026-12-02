@@ -1,0 +1,41 @@
+# FRED series per currency (Agent 3, FX). Verify IDs at https://fred.stlouisfed.org/
+# Several OECD-sourced FRED series are discontinued or updated with long lags:
+# any series whose last observation is older than max_age_days at as_of is
+# EXCLUDED with a warning (never silently used). `null` = no free source configured.
+#
+# transform: level | yoy_pct (percent change vs the same period one year earlier)
+# vintages: true  => ALFRED real-time vintages; published_at = vintage start date
+#           false => current vintage; published_at = observation date + publication_lag_days
+observation_start: "2000-01-01"
+
+currencies:
+  USD:
+    policy_rate: {series_id: DFEDTARU, transform: level, vintages: false, publication_lag_days: 1, max_age_days: 10}
+    cpi_yoy: {series_id: CPIAUCSL, transform: yoy_pct, vintages: true, publication_lag_days: 45, max_age_days: 75}
+    gdp_growth: {series_id: GDPC1, transform: yoy_pct, vintages: true, publication_lag_days: 30, max_age_days: 200}
+    unemployment: {series_id: UNRATE, transform: level, vintages: true, publication_lag_days: 7, max_age_days: 75}
+    yield_2y: {series_id: DGS2, transform: level, vintages: false, publication_lag_days: 1, max_age_days: 10}
+  EUR:
+    policy_rate: {series_id: ECBDFR, transform: level, vintages: false, publication_lag_days: 1, max_age_days: 10}
+    cpi_yoy: {series_id: CP0000EZ19M086NEST, transform: yoy_pct, vintages: true, publication_lag_days: 20, max_age_days: 75}
+    gdp_growth: {series_id: CLVMNACSCAB1GQEA19, transform: yoy_pct, vintages: true, publication_lag_days: 45, max_age_days: 200}
+    unemployment: {series_id: LRHUTTTTEZM156S, transform: level, vintages: true, publication_lag_days: 35, max_age_days: 90}
+    yield_2y: null
+  GBP:
+    policy_rate: {series_id: IRSTCB01GBM156N, transform: level, vintages: true, publication_lag_days: 30, max_age_days: 75}
+    cpi_yoy: {series_id: GBRCPIALLMINMEI, transform: yoy_pct, vintages: true, publication_lag_days: 45, max_age_days: 90}
+    gdp_growth: {series_id: CLVMNACSCAB1GQUK, transform: yoy_pct, vintages: true, publication_lag_days: 45, max_age_days: 200}
+    unemployment: {series_id: LRHUTTTTGBM156S, transform: level, vintages: true, publication_lag_days: 60, max_age_days: 120}
+    yield_2y: null
+  JPY:
+    policy_rate: {series_id: IRSTCB01JPM156N, transform: level, vintages: true, publication_lag_days: 30, max_age_days: 75}
+    cpi_yoy: {series_id: JPNCPIALLMINMEI, transform: yoy_pct, vintages: true, publication_lag_days: 30, max_age_days: 90}
+    gdp_growth: {series_id: JPNRGDPEXP, transform: yoy_pct, vintages: true, publication_lag_days: 45, max_age_days: 200}
+    unemployment: {series_id: LRHUTTTTJPM156S, transform: level, vintages: true, publication_lag_days: 35, max_age_days: 90}
+    yield_2y: null
+  AUD:
+    policy_rate: {series_id: IRSTCB01AUM156N, transform: level, vintages: true, publication_lag_days: 30, max_age_days: 75}
+    cpi_yoy: {series_id: AUSCPIALLQINMEI, transform: yoy_pct, vintages: true, publication_lag_days: 30, max_age_days: 150}
+    gdp_growth: {series_id: NGDPRSAXDCAUQ, transform: yoy_pct, vintages: true, publication_lag_days: 70, max_age_days: 220}
+    unemployment: {series_id: LRHUTTTTAUM156S, transform: level, vintages: true, publication_lag_days: 30, max_age_days: 90}
+    yield_2y: null

@@ -1,0 +1,31 @@
+# Agent 3 — fundamental analysis.
+
+stocks:
+  # XBRL concepts tried in order (first one present wins).
+  concepts:
+    revenue: ["us-gaap:Revenues", "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax", "us-gaap:SalesRevenueNet"]
+    net_income: ["us-gaap:NetIncomeLoss"]
+    eps_diluted: ["us-gaap:EarningsPerShareDiluted"]
+    operating_cash_flow: ["us-gaap:NetCashProvidedByUsedInOperatingActivities"]
+    capex: ["us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"]
+    equity: ["us-gaap:StockholdersEquity"]
+    long_term_debt: ["us-gaap:LongTermDebt", "us-gaap:LongTermDebtNoncurrent"]
+    current_debt: ["us-gaap:LongTermDebtCurrent", "us-gaap:DebtCurrent"]
+    operating_income: ["us-gaap:OperatingIncomeLoss"]
+    depreciation_amortization: ["us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet"]
+    cash: ["us-gaap:CashAndCashEquivalentsAtCarryingValue"]
+    shares_outstanding: ["dei:EntityCommonStockSharesOutstanding"]
+  history_years: 5
+  relative_margin: 0.10       # better/worse than own 5y median by >10% => bullish/bearish
+  stale_filing_days: 400      # older latest 10-K => confidence decays to 0 over a year
+  bias_threshold: 0.25
+
+fx:
+  rate_differential_pp: 0.25
+  yield_spread_pp: 0.25
+  yield_spread_change_pp: 0.10
+  gdp_growth_differential_pp: 0.5
+  unemployment_change_differential_pp: 0.2
+  stance_lookback_days: 365
+  spread_change_days: 91
+  bias_threshold: 0.25

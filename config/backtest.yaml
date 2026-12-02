@@ -1,0 +1,25 @@
+# Agent 5 — strategy research and backtesting.
+initial_equity: 100000
+account_currency: USD
+holdout_fraction: 0.20          # final, untouched out-of-sample segment
+walk_forward:
+  windows: 5                    # rolling windows inside the in-sample segment
+  train_fraction: 0.75          # train share of each window (rest = test)
+optimization_metric: sharpe     # sharpe | cagr | profit_factor
+
+costs:
+  STOCK: {spread_bps: 2.0, slippage_bps: 2.0, commission_per_unit: 0.005, min_commission: 1.0}
+  FX: {spread_pips: 0.8, slippage_pips: 0.2, commission_per_unit: 0.0, min_commission: 0.0,
+       swap_long_annual: -0.01, swap_short_annual: -0.01}
+
+monte_carlo: {runs: 1000, seed: 20240101}
+sensitivity: {shift: 0.20, collapse_ratio: 0.50}
+
+rejection:
+  min_trades_in_sample: 100
+  min_trades_out_of_sample: 30
+  min_oos_to_is_sharpe: 0.50
+  min_walk_forward_efficiency: 0.50
+  min_profitable_window_fraction: 0.60
+  max_mc_drawdown_p95: 0.25
+  min_deflated_sharpe: 0.95

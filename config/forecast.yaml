@@ -1,0 +1,15 @@
+# Agent 6 — forecasting. Probabilities only; never certainties.
+horizon_bars: 5
+neutral_atr_multiple: 1.0        # neutral = |move over the horizon| <= k x ATR(14) at as_of
+lookback_bars: 1500              # completed bars loaded per run
+min_history_bars: 300
+regime_min_samples: 50           # baseline falls back to all history below this
+bootstrap: {window: 500, paths: 4000, seed: 7}
+garch: {window: 1000}
+evaluation:                      # rolling-origin out-of-sample evaluation
+  origins: 60                    # origins spaced one horizon apart, newest first
+  min_train_bars: 250
+calibration:
+  bins: 5
+  max_ece: 0.10                  # expected calibration error limit for `calibrated`
+  min_origins: 30

@@ -1,0 +1,13 @@
+# FRED release-calendar fallback (used when Finnhub's economic calendar is not
+# available on the configured plan). FRED gives release *dates* only; the time
+# of day and the impact level come from this mapping. Release IDs can be
+# checked at https://fred.stlouisfed.org/releases — the adapter stores the
+# release name FRED returns, so a wrong ID is visible in the data.
+fred_releases:
+  - {release_id: 50, name: Employment Situation, impact: HIGH, time_et: "08:30", country: US, currency: USD}
+  - {release_id: 10, name: Consumer Price Index, impact: HIGH, time_et: "08:30", country: US, currency: USD}
+  - {release_id: 53, name: Gross Domestic Product, impact: HIGH, time_et: "08:30", country: US, currency: USD}
+  - {release_id: 46, name: Producer Price Index, impact: MEDIUM, time_et: "08:30", country: US, currency: USD}
+  - {release_id: 9, name: Advance Monthly Sales for Retail and Food Services, impact: MEDIUM, time_et: "08:30", country: US, currency: USD}
+  - {release_id: 54, name: Personal Income and Outlays, impact: MEDIUM, time_et: "08:30", country: US, currency: USD}
+  - {release_id: 180, name: Unemployment Insurance Weekly Claims Report, impact: MEDIUM, time_et: "08:30", country: US, currency: USD}

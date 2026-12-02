@@ -1,0 +1,27 @@
+# Agent 8 — master decision. Rule-based; no ML or LLM.
+weights:                          # must sum to 1
+  technical: 0.25
+  strategy: 0.25
+  forecast: 0.20
+  fundamental: 0.15
+  sentiment: 0.15
+action_threshold: 0.25            # |score| needed for LONG/SHORT
+watchlist_threshold: 0.15         # |score| for "setup forming"
+min_risk_reward: 1.5
+max_signal_age_bars: 3            # a strategy signal older than this is not actionable
+event_window_hours: {before: 2, after: 24}
+stale_data_hours: {"1h": 3, "4h": 12, "1d": 96}   # since the last completed bar closed
+max_output_age_hours:             # agent outputs older than this (vs as_of) are stale
+  technical: 24
+  fundamental: 2160
+  news: 24
+  forecast: 24
+  signal: 24
+  risk: 24
+default_equity: 100000            # pipeline risk sizing when no portfolio is given
+default_account_currency: USD
+pipeline_timeframe: "1d"
+pipeline_cron: "40 23 * * 1-5"
+disclaimer: >-
+  Research output for human review only. Not investment advice. Probabilities
+  are estimates, not certainties. This system never places orders.

@@ -1,0 +1,520 @@
+"""Risk (Agent 7) and backtests (Agent 5): services, jobs, API."""
+
+from __future__ import annotations
+
+import math
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import httpx
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.config import UniverseEntry, YamlConfig, get_settings, get_yaml_config
+from app.core.enums import AssetClass, Direction, JobStatus, Timeframe
+from app.core.market_calendar import expected_bar_starts
+from app.models import OHLCV, BacktestMetric, EquityCurvePoint, RiskSnapshot, Symbol, TradeLog
+from app.providers.registry import ProviderRegistry
+from app.services import jobs as jobs_svc
+from app.services.backtests import BacktestDataError, BacktestService
+from app.services.job_runner import JobContext, execute_job
+from app.services.risk import PortfolioNotFoundError, RiskDataError, RiskService
+from app.services.symbols import sync_universe
+from tests.conftest import RecordingDispatcher
+from tests.fakes import fake_config
+
+AS_OF = datetime(2024, 6, 1, tzinfo=UTC)
+START = datetime(2021, 6, 1, tzinfo=UTC)
+D = Decimal
+GRID = {"fast": [5, 10], "slow": [20, 30], "atr_mult": [3.0]}
+
+
+async def seed(session: AsyncSession) -> None:
+    await sync_universe(
+        session,
+        [
+            UniverseEntry(
+                ticker="ACME", asset_class=AssetClass.STOCK, currency="USD", sector="Tech"
+            ),
+            UniverseEntry(
+                ticker="BETA", asset_class=AssetClass.STOCK, currency="USD", sector="Tech"
+            ),
+            UniverseEntry(ticker="EUR_USD", asset_class=AssetClass.FX),
+            UniverseEntry(ticker="USD_JPY", asset_class=AssetClass.FX),
+            UniverseEntry(ticker="EUR_JPY", asset_class=AssetClass.FX),
+            UniverseEntry(ticker="GBP_CHF", asset_class=AssetClass.FX),
+        ],
+    )
+    await session.commit()
+    ids = {s.ticker: s for s in await session.scalars(select(Symbol))}
+
+    def rows(
+        ticker: str, base: float, amp: float, src: str, phase: float = 0.0
+    ) -> list[dict[str, object]]:
+        sym = ids[ticker]
+        out = []
+        for i, ts in enumerate(expected_bar_starts(sym.asset_class, Timeframe.D1, START, AS_OF)):
+            c = base + amp * math.sin(2 * math.pi * i / 40 + phase) + 0.001 * base * ((i * 7) % 5)
+            o = base + amp * math.sin(2 * math.pi * (i - 1) / 40 + phase)
+            out.append(
+                {
+                    "symbol_id": sym.id,
+                    "timeframe": Timeframe.D1,
+                    "ts": ts,
+                    "open": D(f"{o:.5f}"),
+                    "high": D(f"{max(o, c) + amp * 0.02:.5f}"),
+                    "low": D(f"{min(o, c) - amp * 0.02:.5f}"),
+                    "close": D(f"{c:.5f}"),
+                    "adj_open": None,
+                    "adj_high": None,
+                    "adj_low": None,
+                    "adj_close": None,
+                    "volume": 1000,
+                    "volume_type": "REAL" if sym.asset_class is AssetClass.STOCK else "TICK",
+                    "source": src,
+                }
+            )
+        return out
+
+    for args in (
+        ("ACME", 100.0, 10.0, "fake_stock"),
+        ("BETA", 50.0, 5.0, "fake_stock"),
+        ("EUR_USD", 1.08, 0.03, "fake_fx"),
+        ("USD_JPY", 150.0, 4.0, "fake_fx", 1.0),
+        ("EUR_JPY", 162.0, 4.0, "fake_fx", 2.0),
+        ("GBP_CHF", 1.12, 0.02, "fake_fx"),
+    ):
+        batch = rows(*args)  # type: ignore[arg-type]
+        for i in range(0, len(batch), 500):
+            await session.execute(OHLCV.__table__.insert(), batch[i : i + 500])
+    await session.commit()
+
+
+# ----------------------------------------------------------------- risk
+
+
+async def test_risk_portfolio_and_assessments(
+    session: AsyncSession, test_config: YamlConfig
+) -> None:
+    await seed(session)
+    svc = RiskService(session, test_config)
+    pf = await svc.create_portfolio("research", "usd", D(100_000))
+    assert pf.account_currency == "USD"
+    assert pf.peak_equity == D(100_000)
+    pos = await svc.add_position(
+        pf.id, "BETA", Direction.LONG, 500, D("50"), D("45"), AS_OF - timedelta(days=5)
+    )
+
+    run, out = await svc.assess(
+        ticker="ACME", direction=Direction.LONG, as_of=AS_OF, portfolio_id=pf.id
+    )
+    assert out.stop_method == "atr"
+    assert out.units > 0
+    assert out.entry_price > 0
+    assert run.agent_name == "risk"
+    assert run.input_payload["daily_closes_sha256"]
+    corr = next(c for c in out.limit_checks if c.name == "correlated_risk")
+    assert "BETA" in corr.detail  # same-phase sine series are highly correlated
+    row = await session.scalar(select(RiskSnapshot))
+    assert row is not None
+    assert row.portfolio_id == pf.id
+    assert row.approved == out.approved
+    assert len(await svc.snapshots(pf.id, 10, 0)) == 1
+
+    _, fx = await svc.assess(
+        ticker="EUR_JPY",
+        direction=Direction.SHORT,
+        as_of=AS_OF,
+        portfolio_id=None,
+        equity=D(50_000),
+        account_currency="USD",
+        stop_price=None,
+    )
+    assert fx.lots is not None
+    assert fx.pip_value_per_lot is not None
+    assert fx.units % 1000 == 0
+    _, explicit = await svc.assess(
+        ticker="EUR_USD",
+        direction=Direction.LONG,
+        as_of=AS_OF,
+        portfolio_id=None,
+        equity=D(50_000),
+        account_currency="USD",
+        entry_price=D("1.10"),
+        stop_price=D("1.09"),
+        structure_target=D("1.13"),
+    )
+    assert explicit.units == 50_000
+    assert explicit.risk_reward_ratio == pytest.approx(3.0)
+
+    closed = await svc.close_position(pos.id, D("52"), AS_OF)
+    assert closed.realized_pnl == D("1000.00")
+    assert not closed.is_open
+    refreshed = await svc.get_portfolio(pf.id)
+    assert refreshed.equity == D("101000.00")
+    assert refreshed.peak_equity == D("101000.00")
+
+    with pytest.raises(PortfolioNotFoundError):
+        await svc.get_portfolio(999)
+    with pytest.raises(PortfolioNotFoundError):
+        await svc.close_position(pos.id, D("1"), AS_OF)
+    with pytest.raises(ValueError, match="equity and account_currency"):
+        await svc.assess(ticker="ACME", direction=Direction.LONG, as_of=AS_OF, portfolio_id=None)
+    with pytest.raises(RiskDataError, match="pass entry_price"):
+        await svc.assess(
+            ticker="ACME",
+            direction=Direction.LONG,
+            as_of=START - timedelta(days=10),
+            portfolio_id=None,
+            equity=D(1000),
+            account_currency="USD",
+        )
+    with pytest.raises(RiskDataError, match="ATR"):
+        await svc.assess(
+            ticker="ACME",
+            direction=Direction.LONG,
+            as_of=START + timedelta(days=5),
+            portfolio_id=None,
+            equity=D(1000),
+            account_currency="USD",
+        )
+    with pytest.raises(ValueError, match="rate path"):
+        await svc.assess(
+            ticker="GBP_CHF",
+            direction=Direction.LONG,
+            as_of=AS_OF,
+            portfolio_id=None,
+            equity=D(1000),
+            account_currency="USD",
+        )
+    chf = await svc.add_position(pf.id, "GBP_CHF", Direction.LONG, 1000, D("1.1"), D("1.0"), AS_OF)
+    with pytest.raises(RiskDataError):
+        await svc.close_position(chf.id, D("1.2"), AS_OF)
+
+
+# ----------------------------------------------------------------- backtests
+
+
+async def test_backtest_service_persists_everything(
+    session: AsyncSession, registry: ProviderRegistry, test_config: YamlConfig
+) -> None:
+    await seed(session)
+    svc = BacktestService(session, registry, test_config)
+    bt, res = await svc.run(
+        strategy="ma_crossover_atr", ticker="ACME", timeframe=Timeframe.D1, as_of=AS_OF, grid=GRID
+    )
+    out = res.output
+    assert bt.status == out.status
+    assert bt.params == out.best_params
+    assert bt.git_commit
+    assert bt.data_start == out.data_start
+    assert bt.holdout_start > bt.data_start
+    assert await session.scalar(select(func.count()).select_from(BacktestMetric)) == 33
+    assert await session.scalar(select(func.count()).select_from(TradeLog)) == len(res.trades)
+    assert await session.scalar(select(func.count()).select_from(EquityCurvePoint)) == len(
+        res.equity_curve
+    )
+    trades, total = await svc.trades(bt.id, 5, 0)
+    assert total == len(res.trades)
+    assert trades[0].seq == 0
+    curve, n = await svc.equity(bt.id, 3, 0)
+    assert n == len(res.equity_curve)
+    assert curve[0].equity == D("100000")
+    listed, cnt = await svc.list_backtests(
+        ticker="acme",
+        strategy="ma_crossover_atr",
+        status=out.status,
+        timeframe=Timeframe.D1,
+        limit=10,
+        offset=0,
+    )
+    assert cnt == 1
+    assert listed[0][1] == "ACME"
+    assert listed[0][2] == "ma_crossover_atr"
+    assert (await svc.get(bt.id)) is not None
+    assert (await svc.get(uuid.uuid4())) is None
+    # same code -> same strategy version row
+    v1 = await svc.strategy_version("ma_crossover_atr")
+    assert v1.id == bt.strategy_version_id
+
+
+async def test_backtest_currency_conversion(
+    session: AsyncSession, registry: ProviderRegistry, test_config: YamlConfig
+) -> None:
+    await seed(session)
+    svc = BacktestService(session, registry, test_config)
+    _, jpy = await svc.run(
+        strategy="ma_crossover_atr",
+        ticker="USD_JPY",
+        timeframe=Timeframe.D1,
+        as_of=AS_OF,
+        grid=GRID,
+    )
+    _, cross = await svc.run(
+        strategy="ma_crossover_atr",
+        ticker="EUR_JPY",
+        timeframe=Timeframe.D1,
+        as_of=AS_OF,
+        grid=GRID,
+    )
+    assert jpy.trades
+    assert cross.trades
+    assert all(abs(t.net_pnl) < 100_000 for t in cross.trades)  # converted to USD, not JPY
+    with pytest.raises(BacktestDataError, match="conversion"):
+        await svc.run(
+            strategy="ma_crossover_atr",
+            ticker="GBP_CHF",
+            timeframe=Timeframe.D1,
+            as_of=AS_OF,
+            grid=GRID,
+        )
+    with pytest.raises(BacktestDataError, match="no completed bars"):
+        await svc.run(
+            strategy="ma_crossover_atr", ticker="ACME", timeframe=Timeframe.H1, as_of=AS_OF
+        )
+
+
+async def test_backtest_job(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    registry: ProviderRegistry,
+    test_config: YamlConfig,
+) -> None:
+    async with sessionmaker() as s:
+        await seed(s)
+        job = await jobs_svc.create_job(
+            s,
+            "backtest",
+            {"strategy": "donchian_breakout", "symbol": "ACME", "timeframe": "1d", "grid": None},
+            created_by="t",
+        )
+        await s.commit()
+    ctx = JobContext(sessionmaker, get_settings(), test_config, registry, clock=lambda: AS_OF)
+    done = await execute_job(ctx, job.id)
+    assert done.status is JobStatus.SUCCEEDED
+    assert done.result is not None
+    assert done.result["status"] in ("VALIDATED", "REJECTED")
+    assert done.result["backtest_id"]
+
+
+# ----------------------------------------------------------------- API
+
+
+async def test_research_api(
+    client: httpx.AsyncClient,
+    auth_headers: dict[str, str],
+    session: AsyncSession,
+    dispatcher: RecordingDispatcher,
+) -> None:
+    await seed(session)
+    h = auth_headers
+    strategies = (await client.get("/api/v1/strategies", headers=h)).json()
+    assert {s["name"] for s in strategies} == {
+        "ma_crossover_atr",
+        "rsi_mean_reversion",
+        "donchian_breakout",
+    }
+    one = await client.get("/api/v1/strategies/donchian_breakout", headers=h)
+    assert one.json()["grid_combinations"] == 12
+    assert (await client.get("/api/v1/strategies/nope", headers=h)).status_code == 404
+
+    ok = await client.post(
+        "/api/v1/backtests",
+        headers=h,
+        json={
+            "strategy": "ma_crossover_atr",
+            "symbol": "acme",
+            "timeframe": "1d",
+            "grid": GRID,
+            "start": "2021-06-01T00:00:00Z",
+        },
+    )
+    assert ok.status_code == 202
+    assert len(dispatcher.dispatched) == 1
+    for bad in (
+        {"strategy": "nope", "symbol": "ACME", "timeframe": "1d"},
+        {"strategy": "ma_crossover_atr", "symbol": "ACME", "timeframe": "1d", "grid": {"zzz": [1]}},
+        {
+            "strategy": "ma_crossover_atr",
+            "symbol": "ACME",
+            "timeframe": "1d",
+            "grid": {"fast": [50], "slow": [20]},
+        },
+        {
+            "strategy": "ma_crossover_atr",
+            "symbol": "ACME",
+            "timeframe": "1d",
+            "start": "2021-06-01T00:00:00",
+        },
+    ):
+        assert (await client.post("/api/v1/backtests", headers=h, json=bad)).status_code == 422
+
+    cfg = fake_config(get_yaml_config())
+    reg = ProviderRegistry(get_settings(), cfg, client.app.state.registry.http)  # type: ignore[attr-defined]
+    bt, res = await BacktestService(session, reg, cfg).run(
+        strategy="ma_crossover_atr", ticker="ACME", timeframe=Timeframe.D1, as_of=AS_OF, grid=GRID
+    )
+    listed = (
+        await client.get(
+            "/api/v1/backtests", headers=h, params={"symbol": "ACME", "status": bt.status}
+        )
+    ).json()
+    assert listed["total"] == 1
+    assert listed["items"][0]["strategy"] == "ma_crossover_atr"
+    detail = (await client.get(f"/api/v1/backtests/{bt.id}", headers=h)).json()
+    assert detail["result"]["status"] == bt.status
+    assert len(detail["result"]["checks"]) == 8
+    tr = (
+        await client.get(f"/api/v1/backtests/{bt.id}/trades", headers=h, params={"limit": 2})
+    ).json()
+    assert tr["total"] == len(res.trades)
+    assert isinstance(tr["items"][0]["net_pnl"], str)
+    eq = (
+        await client.get(f"/api/v1/backtests/{bt.id}/equity", headers=h, params={"limit": 2})
+    ).json()
+    assert eq["total"] == len(res.equity_curve)
+    missing = uuid.uuid4()
+    for path in (
+        f"/api/v1/backtests/{missing}",
+        f"/api/v1/backtests/{missing}/trades",
+        f"/api/v1/backtests/{missing}/equity",
+    ):
+        assert (await client.get(path, headers=h)).status_code == 404
+
+    pf = await client.post(
+        "/api/v1/risk/portfolios",
+        headers=h,
+        json={"name": "p1", "account_currency": "USD", "equity": "100000"},
+    )
+    assert pf.status_code == 201
+    pid = pf.json()["id"]
+    assert (
+        await client.post(
+            "/api/v1/risk/portfolios",
+            headers=h,
+            json={"name": "p1", "account_currency": "USD", "equity": "1"},
+        )
+    ).status_code == 409
+    pos = await client.post(
+        f"/api/v1/risk/portfolios/{pid}/positions",
+        headers=h,
+        json={
+            "symbol": "BETA",
+            "direction": "LONG",
+            "units": 100,
+            "entry_price": "50",
+            "stop_price": "45",
+            "opened_at": "2024-05-01T00:00:00Z",
+        },
+    )
+    assert pos.status_code == 201
+    assert (
+        await client.post(
+            "/api/v1/risk/portfolios/999/positions",
+            headers=h,
+            json={
+                "symbol": "BETA",
+                "direction": "LONG",
+                "units": 1,
+                "entry_price": "50",
+                "stop_price": "45",
+                "opened_at": "2024-05-01T00:00:00Z",
+            },
+        )
+    ).status_code == 404
+    got = (await client.get(f"/api/v1/risk/portfolios/{pid}", headers=h)).json()
+    assert got["open_positions"][0]["symbol"] == "BETA"
+    assert len((await client.get("/api/v1/risk/portfolios", headers=h)).json()) == 1
+    assert (await client.get("/api/v1/risk/portfolios/999", headers=h)).status_code == 404
+
+    a = await client.post(
+        "/api/v1/risk/assess",
+        headers=h,
+        json={
+            "symbol": "ACME",
+            "direction": "LONG",
+            "portfolio_id": pid,
+            "as_of": AS_OF.isoformat(),
+        },
+    )
+    assert a.status_code == 200, a.text
+    assert a.json()["output"]["limit_checks"]
+    adhoc = await client.post(
+        "/api/v1/risk/assess",
+        headers=h,
+        json={
+            "symbol": "EUR_USD",
+            "direction": "SHORT",
+            "equity": "10000",
+            "account_currency": "USD",
+            "entry_price": "1.10",
+            "stop_price": "1.11",
+            "as_of": AS_OF.isoformat(),
+        },
+    )
+    assert adhoc.json()["output"]["units"] == 10_000
+    for bad_req, code in (
+        ({"symbol": "ACME", "direction": "LONG"}, 422),
+        ({"symbol": "ACME", "direction": "LONG", "portfolio_id": 999}, 404),
+        (
+            {
+                "symbol": "GBP_CHF",
+                "direction": "LONG",
+                "equity": "1000",
+                "account_currency": "USD",
+                "as_of": AS_OF.isoformat(),
+            },
+            422,
+        ),
+        (
+            {
+                "symbol": "ACME",
+                "direction": "LONG",
+                "equity": "1000",
+                "account_currency": "USD",
+                "as_of": "2999-01-01T00:00:00Z",
+            },
+            422,
+        ),
+    ):
+        assert (
+            await client.post("/api/v1/risk/assess", headers=h, json=bad_req)
+        ).status_code == code
+    snaps = (
+        await client.get("/api/v1/risk/snapshots", headers=h, params={"portfolio_id": pid})
+    ).json()
+    assert len(snaps) == 1
+    assert snaps[0]["output"]["symbol"] == "ACME"
+    closed = await client.post(
+        f"/api/v1/risk/positions/{pos.json()['id']}/close",
+        headers=h,
+        json={"exit_price": "55", "closed_at": AS_OF.isoformat()},
+    )
+    assert closed.json()["realized_pnl"] == "500.00"
+    assert (
+        await client.post(
+            "/api/v1/risk/positions/999/close",
+            headers=h,
+            json={"exit_price": "55", "closed_at": AS_OF.isoformat()},
+        )
+    ).status_code == 404
+    chf = await client.post(
+        f"/api/v1/risk/portfolios/{pid}/positions",
+        headers=h,
+        json={
+            "symbol": "GBP_CHF",
+            "direction": "LONG",
+            "units": 1000,
+            "entry_price": "1.1",
+            "stop_price": "1.0",
+            "opened_at": "2024-05-01T00:00:00Z",
+        },
+    )
+    assert (
+        await client.post(
+            f"/api/v1/risk/positions/{chf.json()['id']}/close",
+            headers=h,
+            json={"exit_price": "1.2", "closed_at": AS_OF.isoformat()},
+        )
+    ).status_code == 422

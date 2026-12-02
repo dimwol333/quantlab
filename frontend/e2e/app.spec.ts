@@ -1,0 +1,105 @@
+// End-to-end tests against the `e2e` compose profile: built frontend (nginx) →
+// API → Celery worker → quantlab_e2e database seeded with SYNTHETIC data.
+import { expect, test, type Page } from "@playwright/test";
+
+const USER = process.env.E2E_USERNAME ?? "admin";
+const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-admin-password";
+
+async function login(page: Page) {
+  await page.goto("/");
+  await page.getByLabel("Username").fill(USER);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Market Overview" })).toBeVisible();
+}
+
+test.beforeEach(async ({ page }) => {
+  await login(page);
+});
+
+test("rejects a wrong password", async ({ page }) => {
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByLabel("Password").fill("wrong");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("401");
+});
+
+test("market overview shows stored series and events", async ({ page }) => {
+  const data = page.getByRole("region", { name: "Stored market data" });
+  await expect(data.getByRole("cell", { name: "EUR_USD" })).toBeVisible();
+  await expect(data.getByRole("cell", { name: "synthetic-e2e" }).first()).toBeVisible();
+  await expect(page.getByText("Synthetic Nonfarm Payrolls (test)")).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("never places orders");
+});
+
+test("forex analysis draws candles with indicators and support/resistance", async ({ page }) => {
+  await page.getByRole("link", { name: "Forex Analysis" }).click();
+  await page.getByLabel("symbol").selectOption("EUR_USD");
+  const chart = page.getByTestId("candles");
+  await expect(chart.locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Run technical" }).click();
+  const tech = page.getByRole("region", { name: "Technical (Agent 2)" });
+  await expect(tech.getByText(/Support: .* · Resistance:/)).toBeVisible({ timeout: 30_000 });
+  // Indicator overlays and S/R lines are drawn once Agent 2 has stored them.
+  await expect(chart.getByText("SMA 20", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(chart.locator("path[style*='dash']").first()).toBeAttached();
+
+  await page.getByRole("button", { name: "Run forecast" }).click();
+  await expect(page.getByLabel("probabilities")).toBeVisible({ timeout: 60_000 });
+});
+
+test("stock analysis lists stocks", async ({ page }) => {
+  await page.getByRole("link", { name: "Stock Analysis" }).click();
+  await page.getByLabel("symbol").selectOption("AAPL");
+  await expect(page.getByTestId("candles").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("news center links every article to its source", async ({ page }) => {
+  await page.getByRole("link", { name: "News Center" }).click();
+  const articles = page.getByTestId("article");
+  await expect(articles).toHaveCount(3);
+  for (const link of await articles.getByRole("link").all()) {
+    await expect(link).toHaveAttribute("href", /^https:\/\/example\.com\/quantlab-e2e\//);
+    await expect(link).toHaveAttribute("target", "_blank");
+  }
+});
+
+test("strategy lab runs a backtest through the worker", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.getByRole("link", { name: "Strategy Lab" }).click();
+  await page.getByLabel("symbol").selectOption("EUR_USD");
+  await expect(page.getByLabel("grid")).not.toHaveValue("");
+  await page.getByRole("button", { name: "Run backtest" }).click();
+  await expect(page.getByTestId("job-status")).toContainText("SUCCEEDED", { timeout: 240_000 });
+  await page.getByRole("link", { name: "open backtest" }).click();
+  await expect(page.getByRole("region", { name: "Validation checks" })).toBeVisible();
+  await expect(page.getByTestId("equity").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("link", { name: "Backtesting" }).click();
+  await expect(page.getByRole("region", { name: "Backtests" }).getByRole("row")).not.toHaveCount(1);
+});
+
+test("risk monitor assesses a trade against the paper portfolio", async ({ page }) => {
+  await page.getByRole("link", { name: "Portfolio Risk" }).click();
+  await expect(page.getByRole("combobox", { name: "portfolio" })).toContainText("e2e-research");
+  const form = page.getByRole("form", { name: "assess" });
+  await form.getByLabel("Symbol").fill("EUR_USD");
+  await form.getByRole("button", { name: "Assess" }).click();
+  const result = page.getByTestId("risk-result");
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result).toContainText("max_risk_per_trade");
+});
+
+test("recommendation pipeline shows reasoning, gates and a reproducible replay", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.getByRole("link", { name: "Recommendations" }).click();
+  await page.getByPlaceholder(/symbol, e.g./).fill("EUR_USD");
+  await page.getByRole("button", { name: "Run pipeline" }).click();
+  await expect(page.getByTestId("pipeline-status")).toContainText("SUCCEEDED", { timeout: 200_000 });
+  await page.getByRole("link", { name: "open recommendation" }).click();
+  await expect(page.getByRole("region", { name: "Gates" }).getByRole("listitem").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Reasoning" })).not.toBeEmpty();
+  await expect(page.getByTestId("score").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Replay from stored outputs" }).click();
+  await expect(page.getByTestId("replay")).toContainText("Reproducible");
+});

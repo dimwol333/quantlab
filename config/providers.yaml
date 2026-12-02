@@ -1,0 +1,19 @@
+# Provider order per capability. The first *enabled* provider that supports the
+# request is used. An existing series is always continued with the source it
+# was built from: sources are never mixed inside one (symbol, timeframe) series.
+ohlcv:
+  STOCK: [yfinance]
+  FX: [oanda, alphavantage_fx]
+economic_calendar: [finnhub_economic, fred_release_calendar]
+earnings_calendar: [finnhub_earnings]
+fundamentals: [sec_edgar]
+macro: [fred_macro]
+news: [rss, finnhub_news]
+
+http:
+  timeout_seconds: 30
+  max_retries: 3
+  backoff_seconds: 1.0
+
+# "full" history may require a premium Alpha Vantage plan; see DATA_SOURCES.md.
+alphavantage_fx_outputsize: compact
