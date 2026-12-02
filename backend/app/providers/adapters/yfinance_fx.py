@@ -6,6 +6,10 @@ London calendar day; each bar is stamped 00:00 UTC of that date (``UTC00``
 alignment, like Alpha Vantage). Weekend rows are dropped. Yahoo reports no FX
 volume, so volume is NULL with volume_type TICK. Daily bars only: Yahoo's
 intraday FX history is short and patchy.
+
+Yahoo has no spot gold/silver series, so XAU_USD and XAG_USD use the front-month
+COMEX futures (``GC=F``, ``SI=F``). Futures sit a little above spot (carry), so
+levels differ slightly from a broker's spot quote; daily moves track closely.
 """
 
 from __future__ import annotations
@@ -25,10 +29,13 @@ from app.providers.base import OHLCVBatch, OHLCVProvider, ProviderRequestError
 from app.providers.registry import register_provider
 
 PRICE_Q = Decimal("0.000001")
+METAL_FUTURES = {"XAU_USD": "GC=F", "XAG_USD": "SI=F"}
 
 
 def yahoo_fx_ticker(ticker: str) -> str:
-    """``EUR_USD`` -> ``EURUSD=X``."""
+    """``EUR_USD`` -> ``EURUSD=X``; ``XAU_USD`` -> ``GC=F`` (see module docstring)."""
+    if ticker in METAL_FUTURES:
+        return METAL_FUTURES[ticker]
     base, quote = ticker.split("_")
     return f"{base}{quote}=X"
 

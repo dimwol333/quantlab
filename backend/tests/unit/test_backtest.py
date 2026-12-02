@@ -182,6 +182,10 @@ def test_rollover_counts_and_cost_model() -> None:
     assert rollover_counts(ts, AssetClass.STOCK) == [0, 0, 0, 0]
     fx = CostModel.from_config(CFG.backtest.costs[AssetClass.FX], AssetClass.FX, "JPY")
     assert fx.impact(150.0) == pytest.approx(0.8 * 0.01 / 2 + 0.2 * 0.01)
+    gold = CostModel.from_config(
+        CFG.backtest.costs[AssetClass.FX], AssetClass.FX, "USD", CFG.risk.metals["XAU"]
+    )
+    assert gold.impact(2400.0) == pytest.approx(30 * 0.01 / 2 + 10 * 0.01)
     st = CostModel.from_config(CFG.backtest.costs[AssetClass.STOCK], AssetClass.STOCK, "USD")
     assert st.impact(100.0) == pytest.approx(100 * 3 / 1e4)
     assert st.swap_long_annual == 0

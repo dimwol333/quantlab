@@ -32,7 +32,7 @@ import numpy as np
 from app.agents.risk.sizing import units_for_risk
 from app.agents.strategy.strategies import PriceData, Signals
 from app.agents.technical.indicators import FloatArray
-from app.core.config import CostConfig, UnitRule
+from app.core.config import CostConfig, MetalSpec, UnitRule
 from app.core.enums import AssetClass
 from app.core.timeutil import NEW_YORK
 
@@ -50,15 +50,23 @@ class CostModel:
 
     @classmethod
     def from_config(
-        cls, cfg: CostConfig, asset_class: AssetClass, quote_currency: str
+        cls,
+        cfg: CostConfig,
+        asset_class: AssetClass,
+        quote_currency: str,
+        metal: MetalSpec | None = None,
     ) -> CostModel:
+        """``metal`` replaces the FX pip size, spread and slippage (XAU_USD etc.)."""
         pip = 0.01 if quote_currency == "JPY" else 0.0001
+        spread, slip = cfg.spread_pips, cfg.slippage_pips
+        if metal is not None:
+            pip, spread, slip = metal.pip, metal.spread_pips, metal.slippage_pips
         fx = asset_class is AssetClass.FX
         return cls(
             half_spread_bps=0.0 if fx else cfg.spread_bps / 2,
             slippage_bps=0.0 if fx else cfg.slippage_bps,
-            half_spread_abs=cfg.spread_pips * pip / 2 if fx else 0.0,
-            slippage_abs=cfg.slippage_pips * pip if fx else 0.0,
+            half_spread_abs=spread * pip / 2 if fx else 0.0,
+            slippage_abs=slip * pip if fx else 0.0,
             commission_per_unit=cfg.commission_per_unit,
             min_commission=cfg.min_commission,
             swap_long_annual=cfg.swap_long_annual if fx else 0.0,

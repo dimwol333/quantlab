@@ -116,7 +116,10 @@ class RiskAgent(Agent[RiskInput, RiskSnapshot, RiskOutput]):
         except ConversionError as exc:
             raise ValueError(str(exc)) from exc
         budget = equity * Decimal(repr(cfg.risk_per_trade))
-        rule = cfg.units[inp.asset_class]
+        metal = (
+            cfg.metals.get(snap.base_currency or "") if inp.asset_class is AssetClass.FX else None
+        )
+        rule = metal.units if metal else cfg.units[inp.asset_class]
         units = units_for_risk(budget, distance, q2a, rule)
         actual_risk = distance * units * q2a
         notional = inp.entry_price * units * q2a
@@ -130,10 +133,12 @@ class RiskAgent(Agent[RiskInput, RiskSnapshot, RiskOutput]):
         lots: float | None = None
         pip_value: Decimal | None = None
         if inp.asset_class is AssetClass.FX:
-            lots = units / 100_000
-            pip_value = _money(pip_size(snap.quote_currency) * 100_000 * q2a)
+            contract = metal.contract_size if metal else 100_000
+            pip = Decimal(repr(metal.pip)) if metal else pip_size(snap.quote_currency)
+            lots = units / contract
+            pip_value = _money(pip * contract * q2a)
             reasoning.append(
-                f"{lots:.2f} standard lots; pip {pip_size(snap.quote_currency)} = "
+                f"{lots:.2f} standard lots of {contract} units; pip {pip} = "
                 f"{pip_value} {snap.account_currency} per lot"
             )
 

@@ -72,3 +72,6 @@ symbols:
   - {ticker: CAD_JPY, asset_class: FX}
   - {ticker: CHF_JPY, asset_class: FX}
   - {ticker: AUD_NZD, asset_class: FX}
+  # Precious metals, quoted like FX pairs (one unit = one troy ounce; see config/risk.yaml)
+  - {ticker: XAU_USD, asset_class: FX, name: Gold}
+  - {ticker: XAG_USD, asset_class: FX, name: Silver}

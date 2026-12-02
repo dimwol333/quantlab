@@ -341,3 +341,12 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   so `yfinance_fx` sits between OANDA and Alpha Vantage in the FX provider order.
   It serves daily bars only (`EUR_USD` -> `EURUSD=X`), stamped 00:00 UTC of the
   London date (UTC00 alignment), without volume. Existing series keep their source.
+- **A-125 Gold and silver** are listed as FX-style pairs (`XAU_USD`, `XAG_USD`),
+  as OANDA names them; one unit is one troy ounce. `config/risk.yaml` `metals`
+  overrides pip size (0.01 / 0.001), lot size (100 / 5,000 oz), sizing step (1 oz)
+  and backtest spread/slippage (30 + 10 pips, i.e. about $0.40 per ounce round trip
+  for gold), because FX defaults (micro lots, 0.0001 pips) would round positions to
+  zero and understate costs. Without OANDA, Yahoo's front-month COMEX futures
+  (`GC=F`, `SI=F`) stand in for spot; levels sit slightly above spot. The
+  fundamental agent has no macro series for XAU/XAG, so it reports a warning and
+  scores only the USD side.

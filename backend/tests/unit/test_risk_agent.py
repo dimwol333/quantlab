@@ -106,6 +106,29 @@ def test_fx_jpy_pair_lots_and_pip_value() -> None:
     assert any(c.name == "max_currency_exposure" for c in out.limit_checks)
 
 
+def test_gold_sizes_in_ounces_with_metal_lots() -> None:
+    inp = RiskInput(
+        symbol="XAU_USD",
+        as_of=AS_OF,
+        asset_class=AssetClass.FX,
+        direction=Direction.LONG,
+        entry_price=D("2400.00"),
+        stop_price=D("2370.00"),
+    )
+    rates = {**RATES, "XAU_USD": D("2400")}  # the service adds every FX symbol's last close
+    out = RiskAgent(CFG).run(
+        inp, snap(base_currency="XAU", quote_currency="USD", sector=None, fx_rates=rates)
+    )
+    # risk 1,000 USD / 30 USD per ounce = 33.3 -> 33 oz (1-ounce steps, not 1,000-unit micro lots)
+    assert out.units == 33
+    assert out.lots == 0.33  # 100 oz per lot
+    assert out.pip_value_per_lot == D("1.00")  # 0.01 x 100 oz
+    assert out.actual_risk_amount == D("990.00")
+    assert out.approved
+    exposure = next(c for c in out.limit_checks if c.name == "max_currency_exposure")
+    assert exposure.value == pytest.approx(33 * 2400 / 100_000)
+
+
 def test_limit_breaches() -> None:
     agent = RiskAgent(CFG)
     dd = agent.run(stock_inp(), snap(account_equity=D(85_000), peak_equity=D(100_000)))

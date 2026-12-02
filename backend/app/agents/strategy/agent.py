@@ -69,6 +69,7 @@ from app.agents.strategy.strategies import (
 from app.agents.technical import indicators as ind
 from app.agents.technical.analysis import trend_regime_series, volatility_regime_series
 from app.core.config import BacktestConfig, RiskConfig, TechnicalConfig
+from app.core.enums import AssetClass
 
 MIN_BARS = 300
 
@@ -112,10 +113,15 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
         )
         self.q2a = np.array(snap.quote_to_account, dtype=np.float64)
         self.rolls = rollover_counts(snap.ts, inp.asset_class)
-        self.cost = CostModel.from_config(
-            self.cfg.costs[inp.asset_class], inp.asset_class, inp.quote_currency
+        metal = (
+            self.risk.metals.get(inp.symbol.split("_")[0])
+            if inp.asset_class is AssetClass.FX
+            else None
         )
-        self.rule = self.risk.units[inp.asset_class]
+        self.cost = CostModel.from_config(
+            self.cfg.costs[inp.asset_class], inp.asset_class, inp.quote_currency, metal
+        )
+        self.rule = metal.units if metal else self.risk.units[inp.asset_class]
         self._signals: dict[str, Signals] = {}
 
     def _sig(self, strat: Strategy, p: StrategyParams) -> Signals:

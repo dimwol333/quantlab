@@ -15,3 +15,8 @@ take_profit_r: [1.0, 2.0]
 units:
   STOCK: {step: 1, min: 1}      # whole shares
   FX: {step: 1000, min: 1000}   # micro lots
+# Precious metals quoted as FX pairs (XAU_USD, XAG_USD). One unit = one troy ounce.
+# These override the FX pip size, lot size, unit step and backtest spread/slippage.
+metals:
+  XAU: {pip: 0.01, contract_size: 100, units: {step: 1, min: 1}, spread_pips: 30, slippage_pips: 10}
+  XAG: {pip: 0.001, contract_size: 5000, units: {step: 1, min: 1}, spread_pips: 30, slippage_pips: 10}

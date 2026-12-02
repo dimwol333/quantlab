@@ -51,6 +51,8 @@ class _Stub(YFinanceFxProvider):
 def test_ticker_mapping() -> None:
     assert yahoo_fx_ticker("EUR_USD") == "EURUSD=X"
     assert yahoo_fx_ticker("USD_JPY") == "USDJPY=X"
+    assert yahoo_fx_ticker("XAU_USD") == "GC=F"
+    assert yahoo_fx_ticker("XAG_USD") == "SI=F"
 
 
 def test_build_stamps_utc_midnight_and_drops_weekends_and_nans() -> None:

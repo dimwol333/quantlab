@@ -337,6 +337,16 @@ class UnitRule(_Strict):
     min: int = Field(ge=1)
 
 
+class MetalSpec(_Strict):
+    """Conventions for a precious metal quoted like an FX pair (e.g. XAU_USD)."""
+
+    pip: float = Field(gt=0, description="price increment counted as one pip")
+    contract_size: int = Field(ge=1, description="units (troy ounces) per standard lot")
+    units: UnitRule
+    spread_pips: float = Field(ge=0)
+    slippage_pips: float = Field(ge=0)
+
+
 class RiskConfig(_Strict):
     risk_per_trade: float = Field(gt=0, lt=1)
     max_risk_per_trade: float = Field(gt=0, lt=1)
@@ -348,6 +358,9 @@ class RiskConfig(_Strict):
     default_atr_multiple: float = Field(gt=0)
     take_profit_r: list[float]
     units: dict[AssetClass, UnitRule]
+    metals: dict[str, MetalSpec] = Field(
+        default_factory=dict, description="keyed by base, e.g. XAU"
+    )
 
 
 class CostConfig(_Strict):
