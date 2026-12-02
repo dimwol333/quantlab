@@ -3,7 +3,7 @@
 # was built from: sources are never mixed inside one (symbol, timeframe) series.
 ohlcv:
   STOCK: [yfinance]
-  FX: [oanda, alphavantage_fx]
+  FX: [oanda, yfinance_fx, alphavantage_fx]  # yfinance_fx needs no key (daily only)
 economic_calendar: [finnhub_economic, fred_release_calendar]
 earnings_calendar: [finnhub_earnings]
 fundamentals: [sec_edgar]

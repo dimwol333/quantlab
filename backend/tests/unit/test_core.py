@@ -134,6 +134,7 @@ async def test_registry_statuses_and_ordering() -> None:
     assert "OANDA_API_TOKEN" in (statuses["oanda"].reason or "")
     assert [p.name for p in reg.ohlcv_providers(AssetClass.STOCK, Timeframe.H4)] == ["yfinance"]
     assert reg.ohlcv_providers(AssetClass.FX, Timeframe.H1) == []  # no keys in tests
+    assert [p.name for p in reg.ohlcv_providers(AssetClass.FX, Timeframe.D1)] == ["yfinance_fx"]
     assert reg.economic_calendar_providers() == []
     with pytest.raises(KeyError):
         reg.get("nope")

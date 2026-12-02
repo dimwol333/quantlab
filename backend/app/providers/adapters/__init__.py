@@ -8,6 +8,7 @@ from app.providers.adapters import (
     news_feeds,
     oanda_fx,
     sec_edgar,
+    yfinance_fx,
     yfinance_stocks,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "news_feeds",
     "oanda_fx",
     "sec_edgar",
+    "yfinance_fx",
     "yfinance_stocks",
 ]

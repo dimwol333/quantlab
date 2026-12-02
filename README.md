@@ -83,8 +83,8 @@ curl -s localhost:8000/api/v1/recommendations/<id>/replay -H "Authorization: Bea
 
 `config/symbols.yaml` lists 51 large-cap US stocks (all 11 sectors) and 17 FX pairs
 (majors and main crosses). Add or remove lines, then run `ingest-all` (it syncs the
-list first). Stocks use Yahoo Finance and need no key; FX needs `OANDA_API_TOKEN`
-(free practice account) in `.env`. The scheduler keeps every listed symbol updated.
+list first). Stocks and daily FX use Yahoo Finance and need no key. Intraday FX
+(1h/4h) needs `OANDA_API_TOKEN` in `.env`; when it is set, OANDA is used for FX. The scheduler keeps every listed symbol updated.
 
 ## Web app
 

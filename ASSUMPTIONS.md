@@ -336,3 +336,8 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
 - **A-123 `ingest-all`** syncs the universe, then ingests each symbol in turn
   (sequentially, to stay inside free-tier rate limits). A failing symbol is
   reported and skipped; the exit code is 1 if any failed.
+- **A-124 Yahoo Finance as the keyless FX source.** OANDA's REST API is only
+  available on some account types and regions (not on MetaTrader-only accounts),
+  so `yfinance_fx` sits between OANDA and Alpha Vantage in the FX provider order.
+  It serves daily bars only (`EUR_USD` -> `EURUSD=X`), stamped 00:00 UTC of the
+  London date (UTC00 alignment), without volume. Existing series keep their source.
