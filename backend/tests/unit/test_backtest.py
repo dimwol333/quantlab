@@ -17,17 +17,22 @@ from app.agents.strategy.models import BacktestInput, BacktestSnapshot
 from app.agents.strategy.strategies import (
     STRATEGIES,
     AsiaSweep,
+    AsiaSweepTrend,
     BollingerReversion,
     DonchianBreakout,
     LiquiditySweep,
+    LiquiditySweepTrend,
     LondonSweep,
+    LondonSweepTrend,
     MacdTrend,
     MaCrossoverAtr,
     PriceData,
     RsiMeanReversion,
     SessionSweep,
+    SessionSweepTrend,
     Signals,
     TrendPullback,
+    daily_trend,
     get_strategy,
 )
 from app.agents.technical import indicators as ind
@@ -522,6 +527,62 @@ def test_london_sweep_uses_the_london_range() -> None:
     assert sig.target_distance[6] == pytest.approx(101.5 - 99.4)  # the London high
     with pytest.raises(ValueError, match="different start and end"):
         LondonSweep.Params(trade_start=7, trade_end=7)
+
+
+def _trending_days(start: datetime, days: int, first: float, last: float) -> PriceData:
+    n = days * 24
+    c = np.linspace(first, last, n)
+    return _hourly(start, [(x + 0.2, x - 0.2, x) for x in c])
+
+
+def test_daily_trend_uses_the_previous_completed_new_york_day() -> None:
+    # hourly bars from 17:00 New York (21:00 UTC, EDT), one trading day = 24 bars
+    up = _trending_days(datetime(2024, 6, 2, 21, tzinfo=UTC), 6, 90.0, 100.0)
+    t = daily_trend(up, 3)
+    # EMA(3) of daily closes exists from day 2; a bar sees only the day before it
+    assert (t[: 3 * 24] == 0).all()
+    assert (t[3 * 24 :] == 1).all()
+    down = _trending_days(datetime(2024, 6, 2, 21, tzinfo=UTC), 6, 100.0, 90.0)
+    assert (daily_trend(down, 3)[3 * 24 :] == -1).all()
+    assert not daily_trend(up, 0).any()
+
+
+def _with_history(first: float, last: float) -> tuple[PriceData, int]:
+    day, i = _asia_day(sweep_hour_ny=3)
+    hist = _trending_days(day.ts[0] - timedelta(days=4), 4, first, last)
+    joined = PriceData(
+        hist.ts + day.ts,
+        np.concatenate([hist.open, day.open]),
+        np.concatenate([hist.high, day.high]),
+        np.concatenate([hist.low, day.low]),
+        np.concatenate([hist.close, day.close]),
+    )
+    return joined, len(hist) + i
+
+
+def test_trend_filter_keeps_only_trend_aligned_sweeps() -> None:
+    p = AsiaSweepTrend.Params(atr_period=3, trend_days=3)
+    # the sweep is a SHORT (buyside sweep of the Asia high)
+    uptrend, i = _with_history(85.0, 99.9)
+    assert AsiaSweepTrend().generate_signals(uptrend, p).entry[i] == 0  # against the trend
+    assert AsiaSweep().generate_signals(uptrend, AsiaSweep.Params(atr_period=3)).entry[i] == -1
+    downtrend, j = _with_history(115.0, 100.1)
+    assert AsiaSweepTrend().generate_signals(downtrend, p).entry[j] == -1  # with the trend
+
+
+def test_trend_variants_mirror_their_plain_versions() -> None:
+    pairs = [
+        (AsiaSweep, AsiaSweepTrend),
+        (LondonSweep, LondonSweepTrend),
+        (SessionSweep, SessionSweepTrend),
+        (LiquiditySweep, LiquiditySweepTrend),
+    ]
+    for plain, trend in pairs:
+        assert trend.grid == plain.grid
+        assert trend.Params().trend_days == 50
+        assert plain.Params().trend_days == 0
+        assert trend.name == f"{plain.name}_trend"
+        assert trend.name in STRATEGIES
 
 
 def test_combinations_skip_invalid_and_hash() -> None:

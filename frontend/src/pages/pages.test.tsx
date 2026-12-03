@@ -323,7 +323,7 @@ describe("liquidity setups", () => {
     expect(await screen.findByTestId("sweep-chart")).toHaveAttribute(
       "data-traces", "candlestick,scatter,scatter,scatter,scatter,scatter,scatter");
     expect(screen.getByText(/has not been backtested on EUR_USD 1d/)).toBeInTheDocument();
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("strategy=asia_sweep");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("strategy=asia_sweep_trend");
     const barCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/market-data/ohlcv"));
     expect(String(barCall?.[0])).toContain("adjusted=false");
 

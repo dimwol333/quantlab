@@ -26,7 +26,7 @@ function SetupChart({ setup }: { setup: SweepSetup }) {
 }
 
 export default function LiquiditySetups() {
-  const [strategy, setStrategy] = useState("asia_sweep");
+  const [strategy, setStrategy] = useState("asia_sweep_trend");
   const [timeframe, setTimeframe] = useState("1h");
   const [within, setWithin] = useState(10);
   const [selected, setSelected] = useState<string>();
@@ -43,15 +43,20 @@ export default function LiquiditySetups() {
         open, stop beyond the sweep wick, target the liquidity on the other side of the range. <em>asia_sweep</em> uses the
         Asia session range (19:00-02:00 New York) and trades London/New York morning; <em>london_sweep</em> uses the London
         range (02:00-07:00) and trades the New York open; <em>liquidity_sweep</em> uses the last N bars' confirmed swing
-        high/low; <em>session_sweep</em> the previous New York day. Session strategies need 1h bars (import HistData history).
+        high/low; <em>session_sweep</em> the previous New York day. The <em>_trend</em> versions only take sweeps in
+        the direction of the 50-day trend (buy sellside sweeps in an uptrend, sell buyside sweeps in a downtrend). Session strategies need 1h bars (import HistData history).
         Research only: check the backtest column before trusting any of these.
       </p>
       <div className="toolbar">
         <label>Strategy
           <select value={strategy} onChange={(e) => setStrategy(e.target.value)} aria-label="strategy">
-            <option value="asia_sweep">asia_sweep (Asia range, 1h)</option>
-            <option value="london_sweep">london_sweep (London range, 1h)</option>
+            <option value="asia_sweep_trend">asia_sweep_trend (Asia range, with 50-day trend)</option>
+            <option value="asia_sweep">asia_sweep (Asia range)</option>
+            <option value="london_sweep_trend">london_sweep_trend (London range, with trend)</option>
+            <option value="london_sweep">london_sweep (London range)</option>
+            <option value="liquidity_sweep_trend">liquidity_sweep_trend (swing range, with trend)</option>
             <option value="liquidity_sweep">liquidity_sweep (swing range)</option>
+            <option value="session_sweep_trend">session_sweep_trend (previous day, with trend)</option>
             <option value="session_sweep">session_sweep (previous day)</option>
           </select>
         </label>

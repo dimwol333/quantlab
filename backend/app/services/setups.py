@@ -38,7 +38,16 @@ from app.providers.base import OHLCVProvider
 from app.providers.registry import ProviderRegistry
 from app.services.symbols import active_symbols
 
-SWEEP_STRATEGIES = ("liquidity_sweep", "session_sweep", "asia_sweep", "london_sweep")
+SWEEP_STRATEGIES = (
+    "asia_sweep",
+    "asia_sweep_trend",
+    "london_sweep",
+    "london_sweep_trend",
+    "session_sweep",
+    "session_sweep_trend",
+    "liquidity_sweep",
+    "liquidity_sweep_trend",
+)
 HISTORY_BARS = 400  # enough for the longest range, ATR warm-up and the lookback
 
 

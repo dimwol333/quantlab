@@ -122,7 +122,8 @@ The action (LONG/SHORT/WATCHLIST/HOLD) is still decided by the gates.
 
 Strategies: `ma_crossover_atr`, `rsi_mean_reversion`, `donchian_breakout`,
 `trend_pullback`, `macd_trend`, `bollinger_reversion`, `liquidity_sweep`,
-`session_sweep`, `asia_sweep` and `london_sweep` (fade a sweep of the swing range,
+`session_sweep`, `asia_sweep` and `london_sweep`, each also as a `_trend` version that
+only takes sweeps with the 50-day trend (fade a sweep of the swing range,
 the previous day, the Asia session or the London session; take-profit at the
 opposite liquidity; see ASSUMPTIONS A-130 and A-133). Nothing in the UI can place an order.
 

@@ -421,3 +421,12 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
 - **A-135 Setups flag a shrunken R:R.** The minimum R:R is checked at the sweep
   close; when the next open gaps toward the target, the setup reports
   `rr_below_min` and the page marks it.
+- **A-136 Trend-aligned sweeps.** The video's higher-timeframe alignment, made
+  testable: the trend is the sign of (daily close - EMA(50) of daily closes) on the
+  last FX trading day completed before the bar (days end 17:00 New York), so no
+  bar sees its own day. With the filter on, only sellside sweeps (longs) are
+  taken in an uptrend and buyside sweeps (shorts) in a downtrend; exits are
+  unchanged. It ships as separate `*_trend` strategies with the same grid as the
+  plain ones and a fixed 50-day period chosen before looking at results, so the
+  comparison does not add optimisation trials. Without 50 days of history there
+  is no trend and no trade.

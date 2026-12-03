@@ -418,7 +418,7 @@ async def test_scan_job_backtests_each_pair_and_reports_progress(
     failed = await execute_job(ctx, job2.id)
     assert failed.status is JobStatus.FAILED
     assert failed.result is not None
-    assert failed.result["ERROR"] == failed.result["total"] == 10
+    assert failed.result["ERROR"] == failed.result["total"] == 14
     assert "engine exploded" in failed.result["rows"][0]["error"]
 
 
@@ -445,6 +445,10 @@ async def test_research_api(
         "session_sweep",
         "asia_sweep",
         "london_sweep",
+        "asia_sweep_trend",
+        "london_sweep_trend",
+        "session_sweep_trend",
+        "liquidity_sweep_trend",
     }
     one = await client.get("/api/v1/strategies/donchian_breakout", headers=h)
     assert one.json()["grid_combinations"] == 12

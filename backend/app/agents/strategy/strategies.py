@@ -401,6 +401,42 @@ class SweepParamsBase(StrategyParams):
         description="1 = opposite external liquidity, 0.5 = range midpoint (equilibrium)",
     )
     min_rr: float = Field(default=1.5, ge=0, description="skip sweeps whose target/stop is lower")
+    trend_days: int = Field(
+        default=0,
+        ge=0,
+        description="0 = off; else only trend-aligned sweeps: long when the previous trading "
+        "day closed above its EMA(trend_days) of daily closes, short when below",
+    )
+
+
+def daily_trend(data: PriceData, days: int) -> NDArray[np.int8]:
+    """Higher-timeframe trend per bar: +1 up, -1 down, 0 unknown.
+
+    Trading days end at 17:00 New York (the FX day). For a bar on day k the trend
+    is the sign of (close - EMA(days) of daily closes) on day k-1, the last day
+    completed before the bar, so no bar sees its own day.
+    """
+    n = len(data)
+    out = np.zeros(n, dtype=np.int8)
+    if days <= 0 or n == 0:
+        return out
+    keys = [(t.astimezone(NEW_YORK) + timedelta(hours=7)).date() for t in data.ts]
+    day_index = np.zeros(n, dtype=np.int64)
+    closes: list[float] = []
+    for i in range(n):
+        if i == 0 or keys[i] != keys[i - 1]:
+            closes.append(float(data.close[i]))
+        else:
+            closes[-1] = float(data.close[i])
+        day_index[i] = len(closes) - 1
+    daily = np.array(closes, dtype=np.float64)
+    ema = ind.ema(daily, days)
+    with np.errstate(invalid="ignore"):
+        sign = np.where(np.isnan(ema), 0, np.sign(daily - ema)).astype(np.int8)
+    prev = day_index - 1
+    has_prev = prev >= 0
+    out[has_prev] = sign[prev[has_prev]]
+    return out
 
 
 class LiquiditySweepParams(SweepParamsBase):
@@ -446,10 +482,15 @@ class SweepStrategy(Strategy):
         target[long_] = ((lv.buyside - keep * height) - c)[long_]
         with np.errstate(invalid="ignore"):
             ok = (target > 0) & (stop > 0) & (target >= params.min_rr * stop)
+        if params.trend_days > 0:
+            trend = daily_trend(data, params.trend_days)
+            ok_long, ok_short = ok & (trend > 0), ok & (trend < 0)
+        else:
+            ok_long = ok_short = ok
         entry, exit_long, exit_short = _empty(len(data))
-        entry[long_ & ok] = 1
+        entry[long_ & ok_long] = 1
         if params.allow_short:
-            entry[short & ok] = -1
+            entry[short & ok_short] = -1
         # A sweep against an open position is the market taking the other side's liquidity.
         exit_long[short] = True
         exit_short[long_] = True
@@ -663,6 +704,65 @@ class LondonSweep(SessionRangeSweep):
     }
 
 
+# ----------------------------------------------------------------- trend-aligned sweeps
+# The video's exception: sweeps aligned with the higher-timeframe trend. Same rules and
+# the same optimisation grid as the plain versions, with a fixed 50-day trend filter,
+# so the two can be compared fairly.
+
+TREND_DAYS = 50
+
+
+def _trend_field() -> Any:
+    return Field(default=TREND_DAYS, ge=1, description="trend filter: EMA of daily closes")
+
+
+class AsiaSweepTrendParams(AsiaSweepParams):
+    trend_days: int = _trend_field()
+
+
+class LondonSweepTrendParams(LondonSweepParams):
+    trend_days: int = _trend_field()
+
+
+class SessionSweepTrendParams(SessionSweepParams):
+    trend_days: int = _trend_field()
+
+
+class LiquiditySweepTrendParams(LiquiditySweepParams):
+    trend_days: int = _trend_field()
+
+
+_TREND_NOTE = " Only trend-aligned sweeps: long in a 50-day uptrend, short in a downtrend."
+
+
+class AsiaSweepTrend(AsiaSweep):
+    name = "asia_sweep_trend"
+    version = "1.0.0"
+    description = AsiaSweep.description + _TREND_NOTE
+    Params = AsiaSweepTrendParams
+
+
+class LondonSweepTrend(LondonSweep):
+    name = "london_sweep_trend"
+    version = "1.0.0"
+    description = LondonSweep.description + _TREND_NOTE
+    Params = LondonSweepTrendParams
+
+
+class SessionSweepTrend(SessionSweep):
+    name = "session_sweep_trend"
+    version = "1.0.0"
+    description = SessionSweep.description + _TREND_NOTE
+    Params = SessionSweepTrendParams
+
+
+class LiquiditySweepTrend(LiquiditySweep):
+    name = "liquidity_sweep_trend"
+    version = "1.0.0"
+    description = LiquiditySweep.description + _TREND_NOTE
+    Params = LiquiditySweepTrendParams
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     s.name: s
     for s in (
@@ -676,6 +776,10 @@ STRATEGIES: dict[str, type[Strategy]] = {
         SessionSweep,
         AsiaSweep,
         LondonSweep,
+        AsiaSweepTrend,
+        LondonSweepTrend,
+        SessionSweepTrend,
+        LiquiditySweepTrend,
     )
 }
 
