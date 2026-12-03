@@ -125,3 +125,29 @@ def test_bar_end_times() -> None:
 def test_naive_datetime_rejected() -> None:
     with pytest.raises(ValueError, match="naive"):
         expected_bar_starts(F, Timeframe.H1, datetime(2024, 1, 1), utc(2024, 1, 2))
+
+
+def test_fx_minute_bars_follow_the_fx_week() -> None:
+    # one full FX week in summer: Sunday 17:00 to Friday 17:00 New York (21:00 UTC)
+    week_open = datetime(2024, 6, 2, 21, tzinfo=UTC)
+    week_close = datetime(2024, 6, 7, 21, tzinfo=UTC)
+    m5 = expected_bar_starts(AssetClass.FX, Timeframe.M5, week_open, week_close)
+    assert m5[0] == week_open
+    assert m5[-1] == week_close - timedelta(minutes=5)  # last bar 16:55 New York Friday
+    assert len(m5) == 120 * 12
+    m15 = expected_bar_starts(AssetClass.FX, Timeframe.M15, week_open, week_close)
+    assert len(m15) == 120 * 4
+    # an unaligned start rounds up to the next quarter hour
+    odd = expected_bar_starts(
+        AssetClass.FX,
+        Timeframe.M15,
+        week_open + timedelta(minutes=7),
+        week_open + timedelta(hours=1),
+    )
+    assert odd[0] == week_open + timedelta(minutes=15)
+    assert expected_bar_starts(AssetClass.FX, Timeframe.M5, week_close, week_close) == []
+    ts = datetime(2024, 6, 4, 13, 55, tzinfo=UTC)
+    assert bar_end_time(AssetClass.FX, Timeframe.M5, ts) == ts + timedelta(minutes=5)
+    assert bar_end_time(AssetClass.FX, Timeframe.M15, ts) == ts + timedelta(minutes=15)
+    assert Timeframe.M5.intraday_fixed
+    assert not Timeframe.H4.intraday_fixed

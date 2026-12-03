@@ -11,7 +11,7 @@ Pipeline for one (strategy, symbol, timeframe):
    WFE = mean(test CAGR) / mean(train CAGR); profitable windows = share of test
    parts with a positive return.
 4. Holdout: the IS-best parameters run once on the holdout.
-5. Parameter sensitivity: each numeric parameter shifted by +/- ``shift``
+5. Parameter sensitivity: each numeric, non-structural parameter shifted by +/- ``shift``
    (other parameters fixed), IS Sharpe vs the base. "Collapse" means base
    Sharpe <= 0, or a shifted Sharpe < collapse_ratio x base. Also a Sharpe
    heatmap over the first two grid parameters.
@@ -59,6 +59,7 @@ from app.agents.strategy.models import (
     TradeRecord,
     WalkForwardWindow,
 )
+from app.agents.strategy.signal import companion_from
 from app.agents.strategy.strategies import (
     PriceData,
     Signals,
@@ -107,9 +108,8 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
     # ------------------------------------------------------------------ helpers
 
     def _setup(self, inp: BacktestInput, snap: BacktestSnapshot) -> None:
-        self.data = PriceData(
-            snap.ts,
-            *(np.array(x, dtype=np.float64) for x in (snap.open, snap.high, snap.low, snap.close)),
+        self.data = PriceData.of(
+            snap.ts, snap.open, snap.high, snap.low, snap.close, companion_from(snap)
         )
         self.q2a = np.array(snap.quote_to_account, dtype=np.float64)
         self.rolls = rollover_counts(snap.ts, inp.asset_class)
@@ -231,6 +231,8 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
         s = cfg.sensitivity.shift
         for name, value in best.model_dump().items():
             if isinstance(value, bool) or not isinstance(value, int | float):
+                continue
+            if name in type(strat).structural_params:
                 continue
             for factor in (1 - s, 1 + s):
                 shifted: float | int = value * factor

@@ -409,6 +409,9 @@ class BacktestConfig(_Strict):
     monte_carlo: MonteCarloConfig
     sensitivity: SensitivityConfig
     rejection: RejectionConfig
+    smt_companions: dict[str, str] = Field(
+        default_factory=dict, description="symbol -> correlated symbol for SMT divergence"
+    )
 
 
 class BootstrapConfig(_Strict):

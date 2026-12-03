@@ -98,6 +98,9 @@ key; gold and silver from COMEX futures). Live intraday FX needs `OANDA_API_TOKE
 docker compose exec api python -m app.cli import-csv /data/histdata
 ```
 
+For the 5m/15m strategies add `--timeframes 5m,15m,1h,4h` (5-minute history for
+17 years of gold is about 1.3 million bars).
+
 Add `--timeframes 1h,4h,1d --replace` to also replace the Yahoo daily series. A series
 is never mixed with another source; re-importing the same files is safe. Imported
 series are not updated automatically: import newer files to extend them.
@@ -126,7 +129,10 @@ Strategies: `ma_crossover_atr`, `rsi_mean_reversion`, `donchian_breakout`,
 only takes sweeps with the 50-day trend (fade a sweep of the swing range,
 the previous day, the Asia session or the London session; take-profit at the
 opposite liquidity; see ASSUMPTIONS A-130 and A-133), and `one_candle_4h` (the 9:00
-New York 4h candle's manipulation-then-distribution model on 1h bars; A-137). Nothing in the UI can place an order.
+New York 4h candle's manipulation-then-distribution model on 1h bars; A-137), and
+`one_candle_ict` / `one_candle_ict_smt`: the full version on 5m/15m bars with 4h/daily
+FVG, order-block and breaker context, Type 1/Type 2 bias, CISD or inverse-FVG
+entries and optional SMT against silver (A-138, A-139). Nothing in the UI can place an order.
 
 Frontend development with hot reload (API from `docker compose up`):
 

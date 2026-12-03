@@ -8,7 +8,8 @@ Conventions (see ASSUMPTIONS.md):
   open (09:30 ET): 1h bars at 09:30, 10:30, ... ; 4h bars at 09:30 and 13:30.
   The last bar of a session is truncated at the close. Daily bars start at
   the session open.
-* FX trades from Sunday 17:00 to Friday 17:00 America/New_York. With
+* FX trades from Sunday 17:00 to Friday 17:00 America/New_York. 5m, 15m and
+  1h bars start on every multiple of their length (UTC clock) while it is open. With
   ``NY17`` alignment, 4h bars start at 17/21/01/05/09/13 New York time and
   daily bars at 17:00 New York time (OANDA ``dailyAlignment=17``). ``UTC00``
   alignment (Alpha Vantage daily) starts daily bars at 00:00 UTC, Mon-Fri.
@@ -20,6 +21,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from functools import lru_cache
 
 import exchange_calendars as xcals
+import pandas as pd
 
 from app.core.enums import AssetClass, FxDailyAlignment, Timeframe
 from app.core.timeutil import NEW_YORK, ensure_utc
@@ -117,15 +119,8 @@ def _fx_bar_starts(
     timeframe: Timeframe, start: datetime, end: datetime, alignment: FxDailyAlignment
 ) -> list[datetime]:
     out: list[datetime] = []
-    if timeframe is Timeframe.H1:
-        t = start.replace(minute=0, second=0, microsecond=0)
-        if t < start:
-            t += timedelta(hours=1)
-        while t <= end:
-            if fx_market_open(t):
-                out.append(t)
-            t += timedelta(hours=1)
-        return out
+    if timeframe.intraday_fixed:
+        return _fx_clock_bar_starts(timeframe, start, end)
 
     if alignment is FxDailyAlignment.UTC00:
         if timeframe is Timeframe.D1:
@@ -159,6 +154,22 @@ def _fx_bar_starts(
     return sorted(set(out))
 
 
+def _fx_clock_bar_starts(timeframe: Timeframe, start: datetime, end: datetime) -> list[datetime]:
+    """5m / 15m / 1h FX bars: every multiple of the bar length while the market is open.
+
+    Vectorised (17 years of 5-minute bars is ~1.9 million candidates).
+    """
+    step = timeframe.duration
+    first = pd.Timestamp(start).ceil(step)
+    if first > pd.Timestamp(end):
+        return []
+    grid = pd.date_range(first, pd.Timestamp(end), freq=step)
+    local = grid.tz_convert(NEW_YORK)
+    wd, hour = local.day_of_week, local.hour
+    open_ = ~((wd == 5) | ((wd == 4) & (hour >= 17)) | ((wd == 6) & (hour < 17)))
+    return [t.to_pydatetime() for t in grid[open_]]
+
+
 def bar_end_time(
     asset_class: AssetClass,
     timeframe: Timeframe,
@@ -174,6 +185,6 @@ def bar_end_time(
         if timeframe is Timeframe.D1:
             return session[1]
         return min(ts + timeframe.duration, session[1])
-    if timeframe is Timeframe.H1 or fx_daily_alignment is FxDailyAlignment.UTC00:
+    if timeframe.intraday_fixed or fx_daily_alignment is FxDailyAlignment.UTC00:
         return ts + timeframe.duration
     return _wall_add(ts, timeframe.duration)

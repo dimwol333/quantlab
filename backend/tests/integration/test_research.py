@@ -286,6 +286,33 @@ async def test_backtest_currency_conversion(
         )
 
 
+async def test_long_equity_curves_are_stored_thinned(
+    session: AsyncSession,
+    registry: ProviderRegistry,
+    test_config: YamlConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await seed(session)
+    monkeypatch.setattr("app.services.backtests.MAX_STORED_EQUITY_POINTS", 100)
+    bt, res = await BacktestService(session, registry, test_config).run(
+        strategy="ma_crossover_atr", ticker="ACME", timeframe=Timeframe.D1, as_of=AS_OF, grid=GRID
+    )
+    stored = list(
+        await session.scalars(
+            select(EquityCurvePoint)
+            .where(EquityCurvePoint.backtest_id == bt.id)
+            .order_by(EquityCurvePoint.ts)
+        )
+    )
+    full = res.equity_curve
+    assert len(full) > 100
+    assert 50 < len(stored) <= 102  # about the cap, never far above it
+    assert stored[0].ts == full[0][0]
+    assert stored[-1].ts == full[-1][0]
+    deepest = max(full, key=lambda p: p[2])
+    assert any(p.ts == deepest[0] for p in stored)
+
+
 async def test_backtest_runs_on_4h_bars(
     session: AsyncSession, registry: ProviderRegistry, test_config: YamlConfig
 ) -> None:
@@ -418,7 +445,7 @@ async def test_scan_job_backtests_each_pair_and_reports_progress(
     failed = await execute_job(ctx, job2.id)
     assert failed.status is JobStatus.FAILED
     assert failed.result is not None
-    assert failed.result["ERROR"] == failed.result["total"] == 15
+    assert failed.result["ERROR"] == failed.result["total"] == 17
     assert "engine exploded" in failed.result["rows"][0]["error"]
 
 
@@ -450,6 +477,8 @@ async def test_research_api(
         "session_sweep_trend",
         "liquidity_sweep_trend",
         "one_candle_4h",
+        "one_candle_ict",
+        "one_candle_ict_smt",
     }
     one = await client.get("/api/v1/strategies/donchian_breakout", headers=h)
     assert one.json()["grid_combinations"] == 12

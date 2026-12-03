@@ -69,7 +69,7 @@ export function RecommendationList() {
         <form onSubmit={run} className="form inline" aria-label="run pipeline">
           <input placeholder="symbol, e.g. EUR_USD" value={runSymbol} onChange={(e) => setRunSymbol(e.target.value.toUpperCase())} />
           <select value={runTf} onChange={(e) => setRunTf(e.target.value)} aria-label="pipeline timeframe">
-            <option value="1d">1d</option><option value="4h">4h</option><option value="1h">1h</option>
+            <option value="1d">1d</option><option value="4h">4h</option><option value="1h">1h</option><option value="15m">15m</option><option value="5m">5m</option>
           </select>
           <button type="submit" disabled={!runSymbol || start.isPending}>Run pipeline</button>
         </form>

@@ -123,7 +123,9 @@ def _timeframes(value: str) -> list[Timeframe]:
     try:
         return [Timeframe(v.strip()) for v in value.split(",") if v.strip()]
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"timeframes must be from 1h,4h,1d: {value!r}") from exc
+        raise argparse.ArgumentTypeError(
+            f"timeframes must be from 5m,15m,1h,4h,1d: {value!r}"
+        ) from exc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -132,11 +134,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("bootstrap")
     ing = sub.add_parser("ingest")
     ing.add_argument("symbol")
-    ing.add_argument("timeframe", choices=["1h", "4h", "1d"])
+    ing.add_argument("timeframe", choices=["5m", "15m", "1h", "4h", "1d"])
     ing.add_argument("--start")
     ing.add_argument("--end")
     alling = sub.add_parser("ingest-all")
-    alling.add_argument("timeframe", nargs="?", default="1d", choices=["1h", "4h", "1d"])
+    alling.add_argument(
+        "timeframe", nargs="?", default="1d", choices=["5m", "15m", "1h", "4h", "1d"]
+    )
     alling.add_argument("--asset-class", choices=["STOCK", "FX"])
     alling.add_argument("--start")
     alling.add_argument("--end")

@@ -158,12 +158,12 @@ class SweepSetupService:
         strat: SweepStrategy, params: Any, rows: list[OHLCV], within: int
     ) -> dict[str, Any] | None:
         assert isinstance(params, SweepParamsBase)
-        data = PriceData(
-            [r.ts for r in rows],
-            *(
-                np.array([float(getattr(r, f)) for r in rows])
-                for f in ("open", "high", "low", "close")
-            ),
+
+        def col(f: str) -> list[float]:
+            return [float(getattr(r, f)) for r in rows]
+
+        data = PriceData.of(
+            [r.ts for r in rows], col("open"), col("high"), col("low"), col("close")
         )
         sig = strat.generate_signals(data, params)
         lv = strat.liquidity(data, params)

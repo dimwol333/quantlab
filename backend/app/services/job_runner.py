@@ -18,7 +18,7 @@ from app.models import Job
 from app.providers.http import HttpClient
 from app.providers.registry import ProviderRegistry
 from app.services import jobs as jobs_svc
-from app.services.backtests import BacktestDataError, BacktestService
+from app.services.backtests import BacktestDataError, BacktestService, CompanionDataError
 from app.services.calendars import CalendarService
 from app.services.fundamentals_ingest import FundamentalsIngestService
 from app.services.market_data import MarketDataService
@@ -240,6 +240,13 @@ async def _scan(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
                     }
                 )
                 counts[status] += 1
+                done += 1
+            except CompanionDataError as exc:
+                # only this strategy needs the companion market
+                rows.append(
+                    {"symbol": ticker, "strategy": name, "status": "ERROR", "error": str(exc)}
+                )
+                counts["ERROR"] += 1
                 done += 1
             except BacktestDataError as exc:
                 # Missing data affects every strategy of this symbol: record once, move on.

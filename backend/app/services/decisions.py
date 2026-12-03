@@ -23,6 +23,7 @@ from app.agents.fundamental.models import FundamentalOutput
 from app.agents.news.models import NewsSentimentOutput
 from app.agents.risk.models import RiskOutput
 from app.agents.strategy.signal import SignalAgent, SignalInput, SignalOutput, SignalSnapshot
+from app.agents.strategy.strategies import get_strategy
 from app.agents.technical.models import TechnicalOutput
 from app.core.config import YamlConfig
 from app.core.enums import AgentRunStatus, AssetClass, FxDailyAlignment, ImpactLevel, Timeframe
@@ -46,6 +47,7 @@ from app.models import (
 from app.providers.base import OHLCVProvider
 from app.providers.registry import ProviderRegistry
 from app.services.agent_runs import record_agent_run
+from app.services.backtests import companion_series
 from app.services.symbols import get_symbol
 
 
@@ -234,11 +236,19 @@ class DecisionServices:
         if found is None:
             return None
         bt, strategy = found
-        rows = await completed_bars(self.session, self.registry, sym, tf, as_of, 1000)
+        # minute bars: enough history for daily context (about 120 days)
+        limit = 1000 if tf.duration >= timedelta(hours=1) else timedelta(days=120) // tf.duration
+        rows = await completed_bars(self.session, self.registry, sym, tf, as_of, limit)
         if not rows:
             raise NoBarsError(f"{sym.ticker} {tf}: no completed bars")
         px = _prices(rows, sym)
-        snap = SignalSnapshot(ts=[r.ts for r in rows], **px)
+        ts = [r.ts for r in rows]
+        companion: dict[str, Any] = {}
+        if type(get_strategy(strategy)).needs_companion:
+            comp_ticker, comp = await companion_series(self.session, self.config, sym, tf, ts)
+            # without companion bars SMT never confirms, so the strategy stays flat
+            companion = {"companion_symbol": comp_ticker, **(comp or {})}
+        snap = SignalSnapshot(ts=ts, **px, **companion)
         inp = SignalInput(
             symbol=sym.ticker,
             as_of=as_of,

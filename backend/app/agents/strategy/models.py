@@ -34,13 +34,20 @@ class BacktestSnapshot(AgentModel):
     quote_to_account: list[float]
     source: str
     adjusted: bool
+    companion_symbol: str | None = None
+    companion_high: list[float | None] | None = None
+    companion_low: list[float | None] | None = None
+    companion_close: list[float | None] | None = None
 
     @model_validator(mode="after")
     def _lengths(self) -> BacktestSnapshot:
         n = len(self.ts)
-        if any(
-            len(x) != n for x in (self.open, self.high, self.low, self.close, self.quote_to_account)
-        ):
+        lengths = [len(x) for x in (self.open, self.high, self.low, self.close)]
+        lengths.append(len(self.quote_to_account))
+        for comp in (self.companion_high, self.companion_low, self.companion_close):
+            if comp is not None:
+                lengths.append(len(comp))
+        if any(m != n for m in lengths):
             raise ValueError("snapshot arrays must have equal length")
         if self.ts != sorted(self.ts):
             raise ValueError("ts must be ascending")

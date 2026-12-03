@@ -3,7 +3,7 @@
 export type Decimal = string;
 export type Bias = "BULLISH" | "BEARISH" | "NEUTRAL";
 export type AssetClass = "STOCK" | "FX";
-export type Timeframe = "1h" | "4h" | "1d";
+export type Timeframe = "5m" | "15m" | "1h" | "4h" | "1d";
 export type JobStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
 export type Action = "LONG" | "SHORT" | "WATCHLIST" | "HOLD";
 

@@ -23,7 +23,7 @@ from pydantic import Field
 
 from app.agents.base import Agent, AgentInput, AgentModel, AgentOutput
 from app.agents.strategy.engine import CostModel, simulate
-from app.agents.strategy.strategies import PriceData, get_strategy
+from app.agents.strategy.strategies import CompanionData, PriceData, get_strategy
 from app.core.config import UnitRule
 from app.core.enums import AssetClass, Timeframe
 
@@ -48,6 +48,10 @@ class SignalSnapshot(AgentModel):
     high: list[float]
     low: list[float]
     close: list[float]
+    companion_symbol: str | None = None
+    companion_high: list[float | None] | None = None
+    companion_low: list[float | None] | None = None
+    companion_close: list[float | None] | None = None
 
 
 class SignalOutput(AgentOutput):
@@ -84,9 +88,8 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             raise ValueError("snapshot contains bars after as_of")
         strat = get_strategy(inp.strategy)
         params = type(strat).Params(**inp.params)
-        data = PriceData(
-            snap.ts,
-            *(np.array(x, dtype=np.float64) for x in (snap.open, snap.high, snap.low, snap.close)),
+        data = PriceData.of(
+            snap.ts, snap.open, snap.high, snap.low, snap.close, companion_from(snap)
         )
         sig = strat.generate_signals(data, params)
         sim = simulate(
@@ -158,3 +161,10 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             last_bar_ts=snap.ts[last],
             reasoning=reasoning,
         )
+
+
+def companion_from(snap: Any) -> CompanionData | None:
+    """Companion arrays of a Backtest/Signal snapshot, if it carries them."""
+    if snap.companion_high is None or snap.companion_low is None or snap.companion_close is None:
+        return None
+    return CompanionData.from_lists(snap.companion_high, snap.companion_low, snap.companion_close)

@@ -12,9 +12,16 @@ class AssetClass(StrEnum):
 
 
 class Timeframe(StrEnum):
+    M5 = "5m"
+    M15 = "15m"
     H1 = "1h"
     H4 = "4h"
     D1 = "1d"
+
+    @property
+    def intraday_fixed(self) -> bool:
+        """Fixed-length bars on the clock (5m, 15m, 1h); 4h/1d follow session alignment."""
+        return self in (Timeframe.M5, Timeframe.M15, Timeframe.H1)
 
     @property
     def duration(self) -> timedelta:
@@ -23,6 +30,8 @@ class Timeframe(StrEnum):
 
 
 _TF_DURATION: dict[Timeframe, timedelta] = {
+    Timeframe.M5: timedelta(minutes=5),
+    Timeframe.M15: timedelta(minutes=15),
     Timeframe.H1: timedelta(hours=1),
     Timeframe.H4: timedelta(hours=4),
     Timeframe.D1: timedelta(days=1),

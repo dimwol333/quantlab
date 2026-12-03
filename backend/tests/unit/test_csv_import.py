@@ -77,6 +77,19 @@ def test_hourly_bars_and_unfinished_last_bar() -> None:
     assert first["low"] == pytest.approx(100.0 - 0.05)
 
 
+def test_minute_bars() -> None:
+    bars, off = aggregate(frame(utc(2024, 6, 3, 5), 32), Timeframe.M15)
+    assert off == 0
+    assert list(bars.index) == [  # 05:30 is unfinished
+        pd.Timestamp("2024-06-03 05:00", tz="UTC"),
+        pd.Timestamp("2024-06-03 05:15", tz="UTC"),
+    ]
+    assert bars.iloc[1]["open"] == pytest.approx(100.0 + 15 * 0.01)
+    five, _ = aggregate(frame(utc(2024, 6, 3, 5), 60), Timeframe.M5)
+    assert len(five) == 12
+    assert five.iloc[0]["close"] == pytest.approx(100.0 + 4 * 0.01 + 0.01)
+
+
 def test_four_hour_bars_follow_new_york_17h_in_summer_and_winter() -> None:
     # June (EDT, UTC-4): 4h bars open at 21, 1, 5, 9, 13, 17 UTC. Data from 04:30:
     # the 01:00 bar is joined midway (dropped), 05:00 is complete, 09:00 unfinished.

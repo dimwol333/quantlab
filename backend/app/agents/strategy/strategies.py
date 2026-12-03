@@ -36,12 +36,51 @@ from app.core.timeutil import NEW_YORK
 
 
 @dataclass(frozen=True, slots=True)
+class CompanionData:
+    """A correlated market on the same timestamps (NaN where it has no bar), for SMT."""
+
+    high: FloatArray
+    low: FloatArray
+    close: FloatArray
+
+    @classmethod
+    def from_lists(
+        cls, high: list[float | None], low: list[float | None], close: list[float | None]
+    ) -> CompanionData:
+        def arr(x: list[float | None]) -> FloatArray:
+            return np.array([np.nan if v is None else v for v in x], dtype=np.float64)
+
+        return cls(arr(high), arr(low), arr(close))
+
+
+@dataclass(frozen=True, slots=True)
 class PriceData:
     ts: list[datetime]
     open: FloatArray
     high: FloatArray
     low: FloatArray
     close: FloatArray
+    companion: CompanionData | None = None
+
+    @classmethod
+    def of(
+        cls,
+        ts: list[datetime],
+        open_: Any,
+        high: Any,
+        low: Any,
+        close: Any,
+        companion: CompanionData | None = None,
+    ) -> PriceData:
+        """Build from any sequences (converted to float arrays)."""
+        return cls(
+            ts,
+            np.asarray(open_, dtype=np.float64),
+            np.asarray(high, dtype=np.float64),
+            np.asarray(low, dtype=np.float64),
+            np.asarray(close, dtype=np.float64),
+            companion,
+        )
 
     def __len__(self) -> int:
         return len(self.ts)
@@ -64,6 +103,11 @@ class StrategyParams(BaseModel):
 
 
 class Strategy(ABC):
+    #: True if the strategy reads a companion market (SMT); the backtester loads it.
+    needs_companion: ClassVar[bool] = False
+    #: Parameters that define *what* is traded (e.g. session hours), not tuning knobs:
+    #: the sensitivity check does not shift them (a shifted hour is another strategy).
+    structural_params: ClassVar[frozenset[str]] = frozenset()
     name: ClassVar[str]
     version: ClassVar[str]
     description: ClassVar[str]
@@ -636,6 +680,10 @@ class SessionRangeSweep(SweepStrategy):
     London and the New York morning). Intended for 1h bars.
     """
 
+    structural_params: ClassVar[frozenset[str]] = frozenset(
+        {"range_start", "range_end", "trade_start", "trade_end"}
+    )
+
     def liquidity(self, data: PriceData, params: StrategyParams) -> LiquidityLevels:
         assert isinstance(params, SessionRangeParams)
         n = len(data)
@@ -805,6 +853,7 @@ class OneCandle(Strategy):
     Only runs on 1h bars; on other timeframes it produces no signals.
     """
 
+    structural_params: ClassVar[frozenset[str]] = frozenset({"candle_hour"})
     name = "one_candle_4h"
     version = "1.0.0"
     description = (
@@ -896,6 +945,11 @@ STRATEGIES: dict[str, type[Strategy]] = {
         OneCandle,
     )
 }
+
+
+# Strategies defined in other modules register themselves on import (they build on the
+# base classes above); importing them here keeps every strategy in one registry.
+from app.agents.strategy import one_candle_ict  # noqa: E402, F401
 
 
 def get_strategy(name: str) -> Strategy:

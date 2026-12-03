@@ -441,3 +441,51 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   the candle's close. Runs on 1h bars only (QuantLab has no 15m/5m/1m bars).
   Not modelled: higher-timeframe key levels (FVG, order and breaker blocks), the
   "Type 2" swing setups, and lower-timeframe confirmations (CISD, SMT, IFVG).
+
+## Lower timeframes and the ICT toolkit
+
+- **A-138 ICT definitions** (`app/agents/strategy/ict.py`), all causal: each
+  structure records the bar at which it becomes known and, where relevant, the bar
+  at which it is broken.
+  * FVG: candles k-2..k; bullish if high[k-2] < low[k] (gap high[k-2]..low[k]),
+    bearish if low[k-2] > high[k]; known at the close of k; gaps smaller than a
+    minimum size in ATRs are ignored. Inverse FVG: an FVG that a candle body
+    closes through flips polarity at that bar.
+  * Swing high/low: highest high (lowest low) of j-n..j+n, known at j+n.
+  * Break of structure: a close beyond the latest unbroken confirmed swing.
+  * Order block: at a bullish BOS, the last down-close candle since the latest
+    confirmed swing low (its high-low range); bearish mirrors it. Breaker: an
+    order block that a body closes through flips polarity.
+  * Equal highs/lows: two confirmed swings within a tolerance (ATRs) and at most
+    120 bars apart; a liquidity pool at their extreme.
+  * CISD: a close above the open of the first candle of the latest run of
+    down-close candles (bullish), or below the open of the first up-close candle
+    of the latest up run (bearish).
+  * SMT divergence: the primary market takes out its lowest low (highest high) of
+    the previous N bars while the companion market does not.
+  * Higher-timeframe candles are built from the LTF bars on the FX calendar and a
+    bar may only see HTF candles that have closed.
+- **A-139 Full one-candle model** (`one_candle_ict`, `one_candle_ict_smt`) on 5m or
+  15m bars: key levels are FVGs, inverse FVGs, order blocks and breakers on 4h and
+  daily candles. Type 1 bias: the 01:00 or 05:00 4h candle traded into a key level
+  of the bias's polarity known before 01:00 and still unbroken, and the 05:00
+  candle closed beyond the 01:00 body. Type 2: between 01:00 and 09:00 a confirmed
+  1h swing low (high) inside a bullish (bearish) key level, or a 1h candle swept
+  equal lows (highs) formed in the previous 120 hours and not swept since, closing
+  back inside. "either": Type 1 and Type 2 must not disagree. In the 09:00 candle,
+  after a manipulation leg of >= 0.25 1h ATR against the bias, the first trigger
+  (CISD after the extreme, or an inverse FVG of an LTF gap formed in the candle)
+  enters at the next open while an hour remains; the SMT variant also needs SMT
+  divergence against the companion (`smt_companions` in backtest.yaml: gold with
+  silver, EUR/USD with GBP/USD) on some bar since the candle opened. Stop beyond
+  the manipulation extreme + 0.1 1h ATR; target the open +/- 1x or 2x the leg; time
+  exit at the candle close. All rules were fixed before testing on gold.
+- **A-140 5m and 15m bars** exist only for imported history (no live provider).
+  Long equity curves are stored thinned to about 20,000 points (metrics use the
+  full curve). The live signal of a validated strategy on minute bars uses the
+  last ~120 days of bars.
+- **A-141 Structural parameters** (session and candle hours, SMT lookback) are not
+  shifted by the +/-20% sensitivity check: shifting 09:00 to 11:00 tests a
+  different strategy, not robustness. Earlier asia/london/one-candle results were
+  computed before this change; their stability check was stricter than intended
+  (the other failed checks and the holdout results are unaffected).

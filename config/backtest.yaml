@@ -23,3 +23,11 @@ rejection:
   min_profitable_window_fraction: 0.60
   max_mc_drawdown_p95: 0.25
   min_deflated_sharpe: 0.95
+
+# Correlated market read by SMT strategies (e.g. gold vs silver). Both need bars on
+# the strategy's timeframe (import silver's HistData files too).
+smt_companions:
+  XAU_USD: XAG_USD
+  XAG_USD: XAU_USD
+  EUR_USD: GBP_USD
+  GBP_USD: EUR_USD

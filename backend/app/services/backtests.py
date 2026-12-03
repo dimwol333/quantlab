@@ -38,6 +38,7 @@ from app.services.risk import quote_currency
 from app.services.symbols import get_symbol
 
 _CHUNK = 1000
+MAX_STORED_EQUITY_POINTS = 20_000
 METRIC_FIELDS = (
     "total_return",
     "cagr",
@@ -53,8 +54,45 @@ METRIC_FIELDS = (
 )
 
 
+async def companion_series(
+    session: AsyncSession,
+    config: YamlConfig,
+    sym: Symbol,
+    tf: Timeframe,
+    ts: list[datetime],
+) -> tuple[str | None, dict[str, list[float | None]] | None]:
+    """The configured SMT companion's high/low/close aligned to ``ts`` (None where it has
+    no bar). Returns (companion ticker or None, arrays or None if it has no bars)."""
+    ticker = config.backtest.smt_companions.get(sym.ticker)
+    if ticker is None or not ts:
+        return ticker, None
+    other = await session.scalar(select(Symbol).where(Symbol.ticker == ticker))
+    if other is None:
+        return ticker, None
+    rows = await session.execute(
+        select(OHLCV.ts, OHLCV.high, OHLCV.low, OHLCV.close).where(
+            OHLCV.symbol_id == other.id,
+            OHLCV.timeframe == tf,
+            OHLCV.ts >= ts[0],
+            OHLCV.ts <= ts[-1],
+        )
+    )
+    by_ts = {r[0]: r for r in rows.all()}
+    if not by_ts:
+        return ticker, None
+
+    def col(i: int) -> list[float | None]:
+        return [float(by_ts[t][i]) if t in by_ts else None for t in ts]
+
+    return ticker, {"companion_high": col(1), "companion_low": col(2), "companion_close": col(3)}
+
+
 class BacktestDataError(LookupError):
     pass
+
+
+class CompanionDataError(BacktestDataError):
+    """The strategy's SMT companion market has no bars (only that strategy is affected)."""
 
 
 def _dec(x: float) -> Decimal:
@@ -195,6 +233,18 @@ class BacktestService:
         q2a = await self._conversion(
             quote, ts, [float(r.close) for r in rows], sym, timeframe, as_of
         )
+        companion: dict[str, Any] = {}
+        if type(get_strategy(strategy)).needs_companion:
+            comp_ticker, comp = await companion_series(
+                self.session, self.config, sym, timeframe, ts
+            )
+            if comp is None:
+                raise CompanionDataError(
+                    f"{strategy} reads a companion market for SMT: "
+                    f"{comp_ticker or 'none configured'} has no {timeframe} bars "
+                    "(see smt_companions in config/backtest.yaml)"
+                )
+            companion = {"companion_symbol": comp_ticker, **comp}
         snap = BacktestSnapshot(
             ts=ts,
             open=[px(r, "open") for r in rows],
@@ -204,6 +254,7 @@ class BacktestService:
             quote_to_account=q2a,
             source=rows[-1].source,
             adjusted=adjusted,
+            **companion,
         )
         inp = BacktestInput(
             symbol=sym.ticker,
@@ -303,9 +354,16 @@ class BacktestService:
         ]
         for i in range(0, len(trades), _CHUNK):
             await self.session.execute(insert(TradeLog).values(trades[i : i + _CHUNK]))
+        # Metrics are computed on the full curve above; very long curves (5m/15m bars)
+        # are stored thinned for charts: evenly spaced, keeping first, last and deepest point.
+        points = list(result.equity_curve)
+        if len(points) > MAX_STORED_EQUITY_POINTS:
+            step = -(-len(points) // MAX_STORED_EQUITY_POINTS)
+            keep = set(range(0, len(points), step)) | {len(points) - 1}
+            keep.add(max(range(len(points)), key=lambda i: points[i][2]))
+            points = [points[i] for i in sorted(keep)]
         curve = [
-            {"backtest_id": bt.id, "ts": t, "equity": _dec(e), "drawdown": d}
-            for t, e, d in result.equity_curve
+            {"backtest_id": bt.id, "ts": t, "equity": _dec(e), "drawdown": d} for t, e, d in points
         ]
         for i in range(0, len(curve), _CHUNK):
             await self.session.execute(insert(EquityCurvePoint).values(curve[i : i + _CHUNK]))

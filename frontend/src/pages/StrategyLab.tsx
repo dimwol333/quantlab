@@ -59,7 +59,7 @@ export default function StrategyLab() {
             </label>
             <label>Timeframe
               <select value={timeframe} onChange={(e) => setTimeframe(e.target.value as Timeframe)} aria-label="timeframe">
-                <option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option>
+                <option value="5m">5m</option><option value="15m">15m</option><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option>
               </select>
             </label>
             {selected ? <p className="muted">{selected.description} · version {selected.version} ({selected.code_hash})</p> : null}

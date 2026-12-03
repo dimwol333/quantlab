@@ -682,6 +682,30 @@ def test_one_candle_is_causal_on_hourly_data() -> None:
         np.testing.assert_array_equal(full.stop_distance[:cut], part.stop_distance)
 
 
+def test_structural_params_are_not_shifted_by_the_sensitivity_check() -> None:
+    assert AsiaSweep.structural_params == {"range_start", "range_end", "trade_start", "trade_end"}
+    assert OneCandle.structural_params == {"candle_hour"}
+    assert MaCrossoverAtr.structural_params == frozenset()
+    rng = np.random.default_rng(2)
+    n = 24 * 200
+    c = 2000 * np.exp(np.cumsum(rng.normal(0, 0.002, n)))
+    o = np.concatenate([[c[0]], c[:-1]])
+    snap = BacktestSnapshot(
+        ts=[OC_START + timedelta(hours=k) for k in range(n)],
+        open=o.tolist(),
+        high=(np.maximum(o, c) * 1.001).tolist(),
+        low=(np.minimum(o, c) * 0.999).tolist(),
+        close=c.tolist(),
+        quote_to_account=[1.0] * n,
+        source="syn",
+        adjusted=False,
+    )
+    out = agent().run(inp(snap, "one_candle_4h"), snap)
+    shifted = {pt.param for pt in out.sensitivity.points}
+    assert "candle_hour" not in shifted
+    assert "target_mult" in shifted
+
+
 def test_combinations_skip_invalid_and_hash() -> None:
     combos = MaCrossoverAtr.combinations({"fast": [10, 60], "slow": [50], "atr_mult": [2.0]})
     assert [(p.fast, p.slow) for p in combos] == [(10, 50)]  # type: ignore[attr-defined]
