@@ -171,7 +171,8 @@ export const useBacktestEquity = (id: string | undefined) =>
   useQuery({
     queryKey: ["equity", id],
     enabled: Boolean(id),
-    queryFn: () => api.get<Page<EquityPoint>>(`${V1}/backtests/${id}/equity`, { limit: 5000 }),
+    // the whole curve, thinned server-side (long hourly backtests have 100k+ points)
+    queryFn: () => api.get<Page<EquityPoint>>(`${V1}/backtests/${id}/equity`, { max_points: 3000 }),
   });
 
 export const useStartJob = (path: string) =>

@@ -316,11 +316,27 @@ async def equity(
     config: ConfigDep,
     _: CurrentUser,
     page: PageDep,
+    max_points: Annotated[
+        int | None,
+        Query(
+            ge=10,
+            le=20_000,
+            description="Return the whole curve thinned to about this many points "
+            "(first, last and deepest drawdown kept); ignores limit/offset",
+        ),
+    ] = None,
 ) -> Page[EquityOut]:
     await _get(session, registry, config, backtest_id)
-    rows, total = await BacktestService(session, registry, config).equity(
-        backtest_id, page.limit, page.offset
-    )
+    svc = BacktestService(session, registry, config)
+    if max_points is not None:
+        rows, total = await svc.equity_overview(backtest_id, max_points)
+        return Page(
+            items=[EquityOut.model_validate(r, from_attributes=True) for r in rows],
+            total=total,
+            limit=len(rows),
+            offset=0,
+        )
+    rows, total = await svc.equity(backtest_id, page.limit, page.offset)
     return Page(
         items=[EquityOut.model_validate(r, from_attributes=True) for r in rows],
         total=total,

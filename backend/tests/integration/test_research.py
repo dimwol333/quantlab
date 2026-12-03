@@ -556,6 +556,28 @@ async def test_research_api(
         await client.get(f"/api/v1/backtests/{bt.id}/equity", headers=h, params={"limit": 2})
     ).json()
     assert eq["total"] == len(res.equity_curve)
+    # whole-curve overview: evenly thinned, keeps first, last and deepest drawdown
+    n = len(res.equity_curve)
+    ov = (
+        await client.get(f"/api/v1/backtests/{bt.id}/equity", headers=h, params={"max_points": 50})
+    ).json()
+    assert ov["total"] == n
+    assert 50 <= len(ov["items"]) <= 52
+    full = (
+        await client.get(f"/api/v1/backtests/{bt.id}/equity", headers=h, params={"limit": n})
+    ).json()["items"]
+    assert ov["items"][0] == full[0]
+    assert ov["items"][-1] == full[-1]
+    deepest = max(full, key=lambda e: e["drawdown"])
+    assert deepest in ov["items"]
+    stamps = [e["ts"] for e in ov["items"]]
+    assert stamps == sorted(stamps)
+    small = (
+        await client.get(
+            f"/api/v1/backtests/{bt.id}/equity", headers=h, params={"max_points": 20000}
+        )
+    ).json()
+    assert len(small["items"]) == n
     missing = uuid.uuid4()
     for path in (
         f"/api/v1/backtests/{missing}",

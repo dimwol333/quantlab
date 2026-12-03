@@ -434,6 +434,26 @@ class BacktestService:
         )
         return list(rows), int(total or 0)
 
+    async def equity_overview(
+        self, backtest_id: uuid.UUID, max_points: int
+    ) -> tuple[list[EquityCurvePoint], int]:
+        """The whole curve thinned to about ``max_points`` evenly spaced points, always
+        keeping the first and last point and the deepest drawdown (for charts)."""
+        rows = list(
+            await self.session.scalars(
+                select(EquityCurvePoint)
+                .where(EquityCurvePoint.backtest_id == backtest_id)
+                .order_by(EquityCurvePoint.ts)
+            )
+        )
+        n = len(rows)
+        if n <= max_points:
+            return rows, n
+        step = -(-n // max_points)  # ceil
+        keep = set(range(0, n, step)) | {n - 1}
+        keep.add(max(range(n), key=lambda i: rows[i].drawdown))
+        return [rows[i] for i in sorted(keep)], n
+
 
 def strategy_catalog() -> list[dict[str, Any]]:
     return [
