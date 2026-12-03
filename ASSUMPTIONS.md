@@ -430,3 +430,14 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   plain ones and a fixed 50-day period chosen before looking at results, so the
   comparison does not add optimisation trials. Without 50 days of history there
   is no trend and no trade.
+- **A-137 One Candle model (`one_candle_4h`).** From a video on trading one
+  predictable 4h candle (forex: the 9:00 New York candle). Rules fixed before any
+  result: bias = the 05:00 4h candle's close versus the body of the 01:00 candle
+  (above = bullish, below = bearish, inside = no trade); manipulation = the 9:00
+  candle first trades against the bias beyond its open by >= `min_manip_atr` 1h
+  ATRs; entry = the first 1h close back across the open, while an hour of the
+  candle remains; stop beyond the manipulation extreme (+0.1 ATR); target = open
+  +/- `target_mult` x the manipulation leg; positions still open are closed at
+  the candle's close. Runs on 1h bars only (QuantLab has no 15m/5m/1m bars).
+  Not modelled: higher-timeframe key levels (FVG, order and breaker blocks), the
+  "Type 2" swing setups, and lower-timeframe confirmations (CISD, SMT, IFVG).

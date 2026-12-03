@@ -26,6 +26,7 @@ from app.agents.strategy.strategies import (
     LondonSweepTrend,
     MacdTrend,
     MaCrossoverAtr,
+    OneCandle,
     PriceData,
     RsiMeanReversion,
     SessionSweep,
@@ -583,6 +584,102 @@ def test_trend_variants_mirror_their_plain_versions() -> None:
         assert plain.Params().trend_days == 0
         assert trend.name == f"{plain.name}_trend"
         assert trend.name in STRATEGIES
+
+
+# New York hours 20-23 (previous day) then 0-13, summer time: NY 20:00 = 00:00 UTC
+OC_START = datetime(2024, 6, 4, 0, tzinfo=UTC)
+OC_WARMUP = [(100.3, 99.7, 100.0), (100.4, 99.8, 100.1), (100.3, 99.7, 100.0), (100.4, 99.8, 100.1)]
+OC_DAY = [
+    (100.3, 99.8, 100.0),  # 00
+    (100.4, 99.9, 100.2),  # 01  <- 01:00 candle opens 100.0
+    (100.6, 100.1, 100.4),  # 02
+    (100.8, 100.3, 100.6),  # 03
+    (100.8, 100.4, 100.5),  # 04  <- closes 100.5: body 100.0-100.5
+    (100.9, 100.4, 100.7),  # 05
+    (101.1, 100.6, 100.9),  # 06
+    (101.2, 100.8, 101.0),  # 07
+    (101.4, 100.9, 101.2),  # 08  <- 05:00 candle closes 101.2 above the body: bullish
+    (101.3, 100.6, 101.0),  # 09  <- 9:00 candle opens 101.2, trades down to 100.6
+    (101.5, 100.9, 101.4),  # 10  <- first close back above the open: enter
+    (101.9, 101.3, 101.8),  # 11
+    (102.1, 101.7, 102.0),  # 12  <- last hour of the candle: time exit
+    (102.2, 101.9, 102.1),  # 13
+]
+
+
+def _one_candle_day(rows: list[tuple[float, float, float]]) -> PriceData:
+    return _hourly(OC_START, OC_WARMUP + rows)
+
+
+def _mirror(rows: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
+    return [(200 - lo, 200 - h, 200 - c) for h, lo, c in rows]
+
+
+def test_one_candle_bullish_day() -> None:
+    d = _one_candle_day(OC_DAY)
+    p = OneCandle.Params(atr_period=3)
+    sig = OneCandle().generate_signals(d, p)
+    k = len(OC_WARMUP) + 10  # the 10:00 bar
+    assert np.flatnonzero(sig.entry).tolist() == [k]
+    assert sig.entry[k] == 1
+    atr = ind.atr(d.high, d.low, d.close, 3)
+    assert sig.stop_distance[k] == pytest.approx(101.4 - 100.6 + 0.1 * atr[k])
+    assert sig.target_distance is not None
+    assert sig.target_distance[k] == pytest.approx(101.2 + 2 * 0.6 - 101.4)
+    last = len(OC_WARMUP) + 12
+    assert sig.exit_long[last]
+    assert sig.exit_short[last]
+    assert not sig.exit_long[k]
+
+
+def test_one_candle_bearish_mirror_and_no_trade_cases() -> None:
+    p = OneCandle.Params(atr_period=3)
+    k = len(OC_WARMUP) + 10
+    bear = OneCandle().generate_signals(_one_candle_day(_mirror(OC_DAY)), p)
+    assert np.flatnonzero(bear.entry).tolist() == [k]
+    assert bear.entry[k] == -1
+    no_short = p.model_copy(update={"allow_short": False})
+    assert not OneCandle().generate_signals(_one_candle_day(_mirror(OC_DAY)), no_short).entry.any()
+
+    # 05:00 candle closes inside the 01:00 body: no bias, no trade
+    inside = list(OC_DAY)
+    inside[8] = (100.6, 100.2, 100.3)
+    assert not OneCandle().generate_signals(_one_candle_day(inside), p).entry.any()
+    # manipulation leg too small (needs 0.5 ATR here)
+    shallow = p.model_copy(update={"min_manip_atr": 5.0})
+    assert not OneCandle().generate_signals(_one_candle_day(OC_DAY), shallow).entry.any()
+    # target too close for min_rr
+    picky = p.model_copy(update={"min_rr": 10.0})
+    assert not OneCandle().generate_signals(_one_candle_day(OC_DAY), picky).entry.any()
+    # the reclaim only in the last hour leaves no time: no trade
+    late = list(OC_DAY)
+    late[10] = (101.1, 100.9, 101.0)
+    late[11] = (101.1, 100.7, 100.9)
+    late[12] = (101.6, 100.9, 101.5)
+    assert not OneCandle().generate_signals(_one_candle_day(late), p).entry.any()
+    # daily bars: the model needs 1h bars
+    daily = data([1.0] * 30, [1.1] * 30, [0.9] * 30, [1.0] * 30)
+    assert not OneCandle().generate_signals(daily, p).entry.any()
+
+
+def test_one_candle_is_causal_on_hourly_data() -> None:
+    rng = np.random.default_rng(4)
+    n = 24 * 60
+    c = 2000 * np.exp(np.cumsum(rng.normal(0, 0.002, n)))
+    o = np.concatenate([[c[0]], c[:-1]])
+    h, lo = np.maximum(o, c) * 1.001, np.minimum(o, c) * 0.999
+    ts = [OC_START + timedelta(hours=k) for k in range(n)]
+    p = OneCandle.Params(min_manip_atr=0.0, min_rr=0.0)
+    full = OneCandle().generate_signals(PriceData(ts, o, h, lo, c), p)
+    assert np.count_nonzero(full.entry) > 10
+    for cut in (500, 777, 999, 1000, 1001):  # 999/1000 end inside a 9:00 candle
+        part = OneCandle().generate_signals(
+            PriceData(ts[:cut], o[:cut], h[:cut], lo[:cut], c[:cut]), p
+        )
+        assert (full.entry[:cut] == part.entry).all()
+        assert (full.exit_long[:cut] == part.exit_long).all()
+        assert (full.exit_short[:cut] == part.exit_short).all()
+        np.testing.assert_array_equal(full.stop_distance[:cut], part.stop_distance)
 
 
 def test_combinations_skip_invalid_and_hash() -> None:

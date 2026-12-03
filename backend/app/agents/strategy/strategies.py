@@ -763,6 +763,119 @@ class LiquiditySweepTrend(LiquiditySweep):
     Params = LiquiditySweepTrendParams
 
 
+# ----------------------------------------------------------------- one candle (4h)
+
+
+def _is_hourly(ts: list[datetime]) -> bool:
+    if len(ts) < 2:
+        return False
+    steps = [b - a for a, b in itertools.pairwise(ts)]
+    return sum(s == timedelta(hours=1) for s in steps) * 2 >= len(steps)
+
+
+class OneCandleParams(StrategyParams):
+    candle_hour: int = Field(
+        default=9, ge=8, le=19, description="New York start hour of the 4h candle traded"
+    )
+    min_manip_atr: float = Field(
+        default=0.25, ge=0, description="manipulation leg beyond the open, in 1h ATRs"
+    )
+    target_mult: float = Field(
+        default=2.0, gt=0, description="target = open + target_mult x manipulation leg"
+    )
+    atr_buffer: float = Field(default=0.1, ge=0, description="stop beyond the manipulation extreme")
+    min_rr: float = Field(default=1.0, ge=0, description="skip entries whose target/stop is lower")
+
+
+class OneCandle(Strategy):
+    """The "one candle" 4h distribution model, traded on 1h bars.
+
+    For the 4h candle opening at ``candle_hour`` New York time (default 9:00):
+
+    * bias (Type 1, bodies not wicks): the previous 4h candle closes beyond the
+      body of the one before it: above it = bullish, below = bearish, inside = no trade
+    * manipulation: the candle first trades against the bias beyond its open by at
+      least ``min_manip_atr`` hourly ATRs (open-to-low for a bullish candle)
+    * entry: the first 1h close back across the open (the manipulation failed),
+      filled at the next 1h open, while at least one hour of the candle remains
+    * stop beyond the manipulation extreme (+ ATR buffer); target the open plus
+      ``target_mult`` x the manipulation leg; anything still open is closed at the
+      end of the 4h candle (time exit)
+
+    Only runs on 1h bars; on other timeframes it produces no signals.
+    """
+
+    name = "one_candle_4h"
+    version = "1.0.0"
+    description = (
+        "One-candle model on the 9:00 New York 4h candle: bias from the 05:00 candle closing "
+        "beyond the 01:00 candle's body; after a manipulation leg against the bias, enter on "
+        "the first 1h close back across the candle's open; stop beyond the manipulation "
+        "extreme, target 1x/2x the leg from the open, exit at the candle's close. 1h bars only."
+    )
+    Params = OneCandleParams
+    grid: ClassVar[dict[str, list[Any]]] = {
+        "min_manip_atr": [0.25, 0.5],
+        "target_mult": [1.0, 2.0],
+    }
+
+    def generate_signals(self, data: PriceData, params: StrategyParams) -> Signals:
+        assert isinstance(params, OneCandleParams)
+        n = len(data)
+        entry, exit_long, exit_short = _empty(n)
+        stop, target = np.full(n, np.nan), np.full(n, np.nan)
+        if not _is_hourly(data.ts):
+            return Signals(entry, exit_long, exit_short, stop, target)
+        atr = ind.atr(data.high, data.low, data.close, params.atr_period)
+        ny = [t.astimezone(NEW_YORK) for t in data.ts]
+        h0 = params.candle_hour
+        i = 0
+        while i < n:
+            j = i
+            while j < n and ny[j].date() == ny[i].date():
+                j += 1
+            by_hour = {ny[k].hour: k for k in range(i, j)}
+            i = j
+            prev2 = [by_hour.get(h) for h in range(h0 - 8, h0 - 4)]
+            prev1 = [by_hour.get(h) for h in range(h0 - 4, h0)]
+            bars = [k for k in (by_hour.get(h) for h in range(h0, h0 + 4)) if k is not None]
+            if not bars or bars[0] != by_hour.get(h0):
+                continue
+            end = bars[-1]
+            if ny[end].hour == h0 + 3 or end + 1 < n:  # the candle is over: time exit
+                exit_long[end] = exit_short[end] = True
+            first, last, close_prev = prev2[0], prev2[-1], prev1[-1]
+            if first is None or last is None or close_prev is None:
+                continue
+            body_hi = max(data.open[first], data.close[last])
+            body_lo = min(data.open[first], data.close[last])
+            c_prev = data.close[close_prev]
+            bias = 1 if c_prev > body_hi else -1 if c_prev < body_lo else 0
+            if bias == 0 or (bias < 0 and not params.allow_short):
+                continue
+            c_open = float(data.open[bars[0]])
+            extreme = c_open
+            for k in bars[:-1]:  # leave at least one hour for the distribution
+                if bias > 0:
+                    extreme = min(extreme, float(data.low[k]))
+                    leg = c_open - extreme
+                    crossed = data.close[k] > c_open
+                else:
+                    extreme = max(extreme, float(data.high[k]))
+                    leg = extreme - c_open
+                    crossed = data.close[k] < c_open
+                if not crossed:
+                    continue
+                if leg > 0 and leg >= params.min_manip_atr * atr[k]:
+                    c = float(data.close[k])
+                    stop_d = abs(c - extreme) + params.atr_buffer * float(atr[k])
+                    target_d = (c_open + bias * params.target_mult * leg - c) * bias
+                    if stop_d > 0 and target_d > 0 and target_d >= params.min_rr * stop_d:
+                        entry[k], stop[k], target[k] = bias, stop_d, target_d
+                break  # one decision per candle: the first close back across the open
+        return Signals(entry, exit_long, exit_short, stop, target)
+
+
 STRATEGIES: dict[str, type[Strategy]] = {
     s.name: s
     for s in (
@@ -780,6 +893,7 @@ STRATEGIES: dict[str, type[Strategy]] = {
         LondonSweepTrend,
         SessionSweepTrend,
         LiquiditySweepTrend,
+        OneCandle,
     )
 }
 

@@ -125,7 +125,8 @@ Strategies: `ma_crossover_atr`, `rsi_mean_reversion`, `donchian_breakout`,
 `session_sweep`, `asia_sweep` and `london_sweep`, each also as a `_trend` version that
 only takes sweeps with the 50-day trend (fade a sweep of the swing range,
 the previous day, the Asia session or the London session; take-profit at the
-opposite liquidity; see ASSUMPTIONS A-130 and A-133). Nothing in the UI can place an order.
+opposite liquidity; see ASSUMPTIONS A-130 and A-133), and `one_candle_4h` (the 9:00
+New York 4h candle's manipulation-then-distribution model on 1h bars; A-137). Nothing in the UI can place an order.
 
 Frontend development with hot reload (API from `docker compose up`):
 
