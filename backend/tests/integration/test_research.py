@@ -515,6 +515,15 @@ async def test_research_api(
     assert acme["checks_passed"] + len(acme["failed_checks"]) == 8
     ranks = [(e["status"] != "VALIDATED", -e["checks_passed"]) for e in board]
     assert ranks == sorted(ranks)
+    # symbols dropped from the universe are not ranked
+    acme_sym = await session.scalar(select(Symbol).where(Symbol.ticker == "ACME"))
+    assert acme_sym is not None
+    acme_sym.is_active = False
+    await session.commit()
+    active_only = (await client.get("/api/v1/backtests/leaderboard", headers=h)).json()
+    assert {e["symbol"] for e in active_only} == {"EUR_USD"}
+    acme_sym.is_active = True
+    await session.commit()
     fx_only = (
         await client.get("/api/v1/backtests/leaderboard", headers=h, params={"asset_class": "FX"})
     ).json()

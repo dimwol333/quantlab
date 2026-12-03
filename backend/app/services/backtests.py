@@ -349,6 +349,9 @@ class BacktestService:
     ) -> list[dict[str, Any]]:
         """Latest backtest per (symbol, strategy) on ``timeframe``, best first.
 
+        Only active symbols are ranked (symbols dropped from the universe keep their
+        backtests, which stay visible in the backtest list).
+
         Ranked by: VALIDATED before REJECTED, then validation checks passed, then
         holdout (out-of-sample) Sharpe.
         """
@@ -357,7 +360,7 @@ class BacktestService:
             .join(Symbol, Symbol.id == Backtest.symbol_id)
             .join(StrategyVersion, StrategyVersion.id == Backtest.strategy_version_id)
             .join(Strategy, Strategy.id == StrategyVersion.strategy_id)
-            .where(Backtest.timeframe == timeframe)
+            .where(Backtest.timeframe == timeframe, Symbol.is_active.is_(True))
             .distinct(Backtest.symbol_id, Strategy.id)
             .order_by(Backtest.symbol_id, Strategy.id, Backtest.created_at.desc())
         )
