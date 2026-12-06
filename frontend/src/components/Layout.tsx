@@ -11,6 +11,7 @@ export const NAV = [
   { to: "/backtests", label: "Backtesting" },
   { to: "/scan", label: "Market Scan" },
   { to: "/setups", label: "Liquidity Setups" },
+  { to: "/journal", label: "Trade Journal" },
   { to: "/risk", label: "Portfolio Risk" },
   { to: "/recommendations", label: "Recommendations" },
 ];

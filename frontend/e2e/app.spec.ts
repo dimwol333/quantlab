@@ -129,3 +129,19 @@ test("liquidity setups list recent sweeps and chart them", async ({ page }) => {
     await expect(page.getByTestId("sweep-chart").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
   }
 });
+
+test("trade journal records a closed trade and scores it", async ({ page }) => {
+  await page.getByRole("link", { name: "Trade Journal" }).click();
+  const form = page.getByRole("form", { name: "add trade" });
+  await form.getByLabel("symbol").selectOption("EUR_USD");
+  await form.getByLabel("direction").selectOption("LONG");
+  await form.getByLabel("setup").fill(`e2e setup ${Date.now()}`);
+  await form.getByLabel("entry price").fill("1.0800");
+  await form.getByLabel("stop price").fill("1.0780");
+  await form.getByLabel("new exit time").fill("2024-06-03T16:00");
+  await form.getByLabel("entry time").fill("2024-06-03T12:00");
+  await form.getByLabel("new exit price").fill("1.0840");
+  await form.getByRole("button", { name: "Add trade" }).click();
+  await expect(page.getByTestId("journal-trades")).toContainText("+2.00");
+  await expect(page.getByTestId("journal-stats")).toContainText("Too few closed trades");
+});

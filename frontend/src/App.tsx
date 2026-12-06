@@ -9,6 +9,7 @@ import MarketOverview from "./pages/MarketOverview";
 import NewsCenter from "./pages/NewsCenter";
 import { RecommendationDetail, RecommendationList } from "./pages/Recommendations";
 import LiquiditySetups from "./pages/LiquiditySetups";
+import TradeJournal from "./pages/TradeJournal";
 import RiskMonitor from "./pages/RiskMonitor";
 import MarketScan from "./pages/MarketScan";
 import StrategyLab from "./pages/StrategyLab";
@@ -28,6 +29,7 @@ export function AppRoutes() {
         <Route path="backtests/:id" element={<BacktestDetailPage />} />
         <Route path="scan" element={<MarketScan />} />
         <Route path="setups" element={<LiquiditySetups />} />
+        <Route path="journal" element={<TradeJournal />} />
         <Route path="risk" element={<RiskMonitor />} />
         <Route path="recommendations" element={<RecommendationList />} />
         <Route path="recommendations/:id" element={<RecommendationDetail />} />

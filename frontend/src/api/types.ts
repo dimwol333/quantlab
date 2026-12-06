@@ -442,3 +442,70 @@ export interface RunOut<T> {
   agent_run_id: string;
   output: T;
 }
+
+export type JournalAccount = "DEMO" | "LIVE";
+
+export interface JournalTrade {
+  id: number;
+  symbol: string;
+  account: JournalAccount;
+  direction: "LONG" | "SHORT";
+  setup: string;
+  entry_time: string;
+  entry_price: Decimal;
+  stop_price: Decimal;
+  target_price: Decimal | null;
+  exit_time: string | null;
+  exit_price: Decimal | null;
+  size: Decimal | null;
+  risk_amount: Decimal | null;
+  account_balance: Decimal | null;
+  pnl: Decimal | null;
+  followed_plan: boolean;
+  notes: string;
+  status: "OPEN" | "CLOSED";
+  r_multiple: number | null;
+  planned_r: number | null;
+  risk_pct: number | null;
+  session: string;
+  created_at: string;
+}
+
+export interface JournalBreakdown {
+  key: string;
+  trades: number;
+  win_rate: number | null;
+  avg_r: number | null;
+  total_r: number;
+}
+
+export interface JournalStats {
+  trades: number;
+  wins: number;
+  losses: number;
+  win_rate: number | null;
+  avg_r: number | null;
+  total_r: number;
+  avg_win_r: number | null;
+  avg_loss_r: number | null;
+  breakeven_win_rate: number | null;
+  profit_factor: number | null;
+  t_stat: number | null;
+  max_drawdown_r: number;
+  longest_losing_streak: number;
+  total_pnl: number | null;
+  verdict: string;
+  equity_curve: { ts: string; cum_r: number }[];
+  by_setup: JournalBreakdown[];
+  by_session: JournalBreakdown[];
+  by_direction: JournalBreakdown[];
+  by_weekday: JournalBreakdown[];
+  by_plan: JournalBreakdown[];
+  rules: {
+    max_risk_pct: number;
+    oversized_trades: number[];
+    daily_loss_limit: number;
+    trades_after_daily_limit: number[];
+    trades_without_risk_info: number;
+  };
+}

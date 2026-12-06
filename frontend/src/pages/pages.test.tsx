@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import * as fx from "../fixtures";
 import { mockFetch, page, renderApp } from "../test-utils";
@@ -385,6 +385,87 @@ describe("risk monitor", () => {
     expect(await screen.findByText("422: no bars for XYZ")).toBeInTheDocument();
     const body = JSON.parse(String((fetchMock.mock.calls.find(([u]) => String(u).endsWith("/risk/assess"))?.[1] as RequestInit).body));
     expect(body).toEqual({ symbol: "XYZ", direction: "LONG", equity: "100000", account_currency: "USD" });
+  });
+});
+
+describe("trade journal", () => {
+  it("shows the verdict, adds, closes, deletes and exports trades", async () => {
+    const open = { ...fx.journalTrade, id: 2, status: "OPEN", exit_time: null, exit_price: null, r_multiple: null,
+      risk_pct: null, followed_plan: false, account: "LIVE", direction: "SHORT" };
+    const fetchMock = mockFetch({
+      [`GET ${V1}/journal/trades`]: page([fx.journalTrade, open]),
+      [`GET ${V1}/journal/stats`]: fx.journalStats,
+      [`GET ${V1}/journal/setups`]: ["4h range sweep"],
+      [`GET ${V1}/market-data/symbols`]: page([{ ticker: "XAU_USD" }, { ticker: "EUR_USD" }]),
+      [`POST ${V1}/journal/trades`]: () => ({ status: 201, body: fx.journalTrade }),
+      [`PATCH ${V1}/journal/trades/2`]: { ...open, status: "CLOSED" },
+      [`DELETE ${V1}/journal/trades/1`]: () => ({ status: 204, body: null }),
+      [`GET ${V1}/journal/export.csv`]: "id,symbol",
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    renderApp("/journal");
+    const stats = await screen.findByTestId("journal-stats");
+    expect(within(stats).getByRole("status")).toHaveTextContent("Too few closed trades");
+    expect(screen.getByTestId("journal-rules")).toHaveTextContent("1 trade(s) risked more than 1%");
+    expect(screen.getByTestId("journal-rules")).toHaveTextContent("1 trade(s) without risk amount");
+    const table = await screen.findByTestId("journal-trades");
+    expect(table).toHaveTextContent("+2.00");
+    expect(table).toHaveTextContent("1.00%");
+
+    const form = screen.getByRole("form", { name: "add trade" });
+    await userEvent.type(within(form).getByLabelText("setup"), "4h range sweep");
+    await userEvent.type(within(form).getByLabelText("entry price"), "2300");
+    await userEvent.type(within(form).getByLabelText("stop price"), "2290");
+    await userEvent.type(within(form).getByLabelText("target price"), "2320");
+    await userEvent.type(within(form).getByLabelText("risk amount"), "5");
+    fireEvent.change(within(form).getByLabelText("new exit time"), { target: { value: "2024-06-03T16:00" } });
+    await userEvent.type(within(form).getByLabelText("new exit price"), "2320");
+    await userEvent.click(within(form).getByLabelText("followed plan"));
+    await userEvent.click(screen.getByRole("button", { name: "Add trade" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith("/journal/trades")
+      && (i as RequestInit | undefined)?.method === "POST")).toBe(true));
+    const sent = JSON.parse(String((fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "POST")?.[1] as RequestInit).body));
+    expect(sent).toMatchObject({ symbol: "XAU_USD", account: "DEMO", setup: "4h range sweep", entry_price: "2300",
+      target_price: "2320", risk_amount: "5", exit_price: "2320", followed_plan: false });
+    expect(sent).not.toHaveProperty("pnl");
+
+    await userEvent.click(screen.getByRole("button", { name: "Close…" }));
+    const close = screen.getByRole("form", { name: "close trade 2" });
+    await userEvent.type(within(close).getByLabelText("exit price"), "2310");
+    await userEvent.type(within(close).getByLabelText("P/L"), "-5");
+    await userEvent.click(within(close).getByRole("button", { name: "Save exit" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/journal/trades/2"))).toBe(true));
+
+    await userEvent.click(screen.getByRole("button", { name: "delete trade 1" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "DELETE")).toBe(true));
+
+    await userEvent.selectOptions(screen.getByLabelText("account filter"), "LIVE");
+    await userEvent.selectOptions(screen.getByLabelText("setup filter"), "4h range sweep");
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("stats?account=LIVE&setup="))).toBe(true));
+    await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+  });
+
+  it("shows the empty state and API errors", async () => {
+    mockFetch({
+      [`GET ${V1}/journal/trades`]: page([]),
+      [`GET ${V1}/journal/stats`]: () => ({ status: 500, body: { detail: "boom" } }),
+      [`GET ${V1}/journal/setups`]: [],
+      [`GET ${V1}/market-data/symbols`]: page([]),
+      [`POST ${V1}/journal/trades`]: () => ({ status: 422, body: { detail: "stop must be below entry for a LONG" } }),
+    });
+    renderApp("/journal");
+    expect(await screen.findByText(/No trades yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/boom/)).toBeInTheDocument();
+    const form = screen.getByRole("form", { name: "add trade" });
+    await userEvent.type(within(form).getByLabelText("setup"), "x");
+    await userEvent.type(within(form).getByLabelText("entry price"), "1");
+    await userEvent.type(within(form).getByLabelText("stop price"), "2");
+    await userEvent.click(screen.getByRole("button", { name: "Add trade" }));
+    expect(await screen.findByText(/stop must be below entry/)).toBeInTheDocument();
   });
 });
 

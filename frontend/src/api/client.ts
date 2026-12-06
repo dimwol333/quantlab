@@ -80,7 +80,24 @@ export async function request<T>(method: string, path: string, opts: { query?: Q
 export const api = {
   get: <T>(path: string, query?: Query) => request<T>("GET", path, { query }),
   post: <T>(path: string, json?: unknown) => request<T>("POST", path, { json: json ?? {} }),
+  patch: <T>(path: string, json: unknown) => request<T>("PATCH", path, { json }),
+  del: (path: string) => request<null>("DELETE", path),
 };
+
+/** Download an authenticated file (e.g. a CSV export) through the browser. */
+export async function downloadFile(path: string, filename: string, query?: Query): Promise<void> {
+  const token = tokenSource();
+  const res = await fetch(buildUrl(path, query), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new ApiError(res.status, `download failed (HTTP ${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export async function login(username: string, password: string): Promise<string> {
   const res = await request<{ access_token: string }>("POST", "/api/v1/auth/token", {

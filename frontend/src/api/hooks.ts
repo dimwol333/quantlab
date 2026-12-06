@@ -14,6 +14,8 @@ import type {
   IndicatorRow,
   JobAccepted,
   JobOut,
+  JournalStats,
+  JournalTrade,
   LeaderboardEntry,
   NewsSentimentOutput,
   Page,
@@ -226,3 +228,42 @@ export const useRecommendation = (id: string | undefined) =>
 
 export const useReplay = (id: string | undefined) =>
   useMutation({ mutationFn: () => api.get<Replay>(`${V1}/recommendations/${id}/replay`) });
+
+// ----------------------------------------------------------------- trade journal
+
+export type JournalFilters = { account?: string; setup?: string };
+
+export const useJournalTrades = (filters: JournalFilters) =>
+  useQuery({
+    queryKey: ["journal", "trades", filters],
+    queryFn: () => api.get<Page<JournalTrade>>(`${V1}/journal/trades`, { ...filters, limit: 500 }),
+  });
+
+export const useJournalStats = (filters: JournalFilters) =>
+  useQuery({
+    queryKey: ["journal", "stats", filters],
+    queryFn: () => api.get<JournalStats>(`${V1}/journal/stats`, filters),
+  });
+
+export const useJournalSetups = () =>
+  useQuery({ queryKey: ["journal", "setups"], queryFn: () => api.get<string[]>(`${V1}/journal/setups`) });
+
+export function useJournalMutations() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ["journal"] });
+  return {
+    create: useMutation({
+      mutationFn: (body: Record<string, unknown>) => api.post<JournalTrade>(`${V1}/journal/trades`, body),
+      onSuccess: refresh,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, ...body }: { id: number } & Record<string, unknown>) =>
+        api.patch<JournalTrade>(`${V1}/journal/trades/${id}`, body),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (id: number) => api.del(`${V1}/journal/trades/${id}`),
+      onSuccess: refresh,
+    }),
+  };
+}

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, buildUrl, configureClient, login, request } from "../api/client";
+import { ApiError, buildUrl, configureClient, downloadFile, login, request } from "../api/client";
 import type { Bar, PriceLevel } from "../api/types";
 import { sweep } from "../fixtures";
-import { candleFigure, equityFigure, heatmapFigure, levelShapes, scoreFigure, sweepFigure } from "./charts";
+import { candleFigure, equityFigure, heatmapFigure, journalCurveFigure, levelShapes, scoreFigure, sweepFigure } from "./charts";
 import { biasClass, dateTime, day, money, num, pct, price, signed } from "./format";
 import { mockFetch } from "../test-utils";
 
@@ -83,6 +83,9 @@ describe("charts", () => {
     expect(hm.data[0]?.x).toEqual(["5", "10"]);
     expect(hm.data[0]?.z).toEqual([[1, null]]);
     expect(scoreFigure([{ agent: "technical", contribution: 0.2 }]).data[0]?.y).toEqual([0.2]);
+    const curve = journalCurveFigure([{ ts: "2024-01-01", cum_r: 2 }, { ts: "2024-01-02", cum_r: 1 }]);
+    expect(curve.data[0]?.y).toEqual([2, 1]);
+    expect(curve.data[0]?.x).toEqual(["2024-01-01", "2024-01-02"]);
   });
 });
 
@@ -115,6 +118,21 @@ describe("api client", () => {
   it("explains an HTML error page instead of failing to parse it", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html><h1>502 Bad Gateway</h1></html>", { status: 502 })));
     await expect(request("GET", "/x")).rejects.toThrow(/API is not reachable \(HTTP 502\)/);
+  });
+
+  it("downloads a file with the token and reports failures", async () => {
+    configureClient(() => "tok", () => undefined);
+    const fetchMock = mockFetch({ "GET /f.csv": "a,b", "GET /missing.csv": () => ({ status: 404, body: null }) });
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await downloadFile("/f.csv", "f.csv", { account: "DEMO" });
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/f.csv?account=DEMO");
+    expect(((fetchMock.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>).Authorization).toBe("Bearer tok");
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:x");
+    await expect(downloadFile("/missing.csv", "m.csv")).rejects.toThrow(/HTTP 404/);
+    configureClient(() => null, () => undefined);
+    await downloadFile("/f.csv", "f.csv");
   });
 
   it("logs in with a form-encoded body", async () => {

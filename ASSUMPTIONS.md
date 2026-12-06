@@ -498,3 +498,14 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   4h candles use the New York 17:00 alignment and are built from whatever bars
   the strategy runs on, so on 15m or 5m bars the order of stop and target hits
   inside a 4h candle is known instead of assumed (stop first).
+- **A-143 Trade journal.** R multiple = (exit - entry) / |entry - stop| for a LONG
+  (sign flipped for a SHORT), from prices, never from P/L, so costs are not in R
+  (enter `pnl` for money results). The stop recorded is the initial stop. Sessions
+  are by New York entry time: Asia 19:00-02:00, London 02:00-07:00, New York
+  07:00-12:00, NY afternoon 12:00-17:00, otherwise Rollover. Verdict thresholds:
+  fewer than 30 closed trades is too few to judge; a positive average R with a
+  t-statistic below 2 is not yet distinguishable from luck; t >= 2 with fewer than
+  100 trades is "promising"; t >= 2 with 100+ trades is evidence of an edge (it
+  still says nothing about the future). Risk rules: more than 1% of the stated
+  balance at risk, and any trade entered after two losing trades closed earlier the
+  same New York day. Journal trades are shared by all users of one QuantLab install.

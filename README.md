@@ -115,8 +115,19 @@ metrics, equity and drawdown, walk-forward, Monte Carlo, DSR, sensitivity heatma
 regimes, trade log), Market Scan (backtest every strategy on every symbol for a
 timeframe and rank the results), Liquidity Setups (recent liquidity sweeps on every
 symbol with entry, stop, target and a chart of the range and the sweep), Portfolio Risk Monitor (paper portfolios, Agent 7
-sizing and limits) and Trade Recommendations (pipeline runs on 1d/4h/1h, score
+sizing and limits), Trade Journal (log your own demo and live trades and see whether
+*you* have an edge) and Trade Recommendations (pipeline runs on 1d/4h/1h, score
 breakdown, gates, full reasoning, replay).
+
+**Trade Journal.** Record each trade you take: pair, demo or live, direction, setup
+name, entry time and price, stop, optional target, exit, money at risk and account
+balance, whether you followed your plan, notes. QuantLab works out each trade's R
+multiple from the prices (so results compare across lot sizes) and shows win rate,
+average R, the break-even win rate, profit factor, a t-statistic with a plain-language
+verdict, the cumulative-R curve, max drawdown and losing streak, results by setup,
+session (New York time), direction, weekday and plan discipline, and two risk-rule
+checks: trades that risked more than 1% of the account, and trades taken after two
+losses on the same day. Export everything as CSV. Nothing is sent to a broker.
 
 Every recommendation shows a **trade setup** (entry, stop, take-profit levels, R:R,
 size). It is marked *validated* only when a VALIDATED strategy's current signal backs

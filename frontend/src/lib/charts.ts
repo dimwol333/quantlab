@@ -153,3 +153,13 @@ export function sweepFigure(bars: Bar[], s: SweepSetup): Figure {
   fig.layout = { ...fig.layout, shapes: [], height: 500 };
   return fig;
 }
+
+/** Cumulative R of journal trades, in exit order. */
+export function journalCurveFigure(points: { ts: string; cum_r: number }[]): Figure {
+  return {
+    data: [{ type: "scatter", mode: "lines+markers", name: "Cumulative R", x: points.map((p) => p.ts),
+             y: points.map((p) => p.cum_r), line: { color: "#1f77b4", width: 2 } }],
+    layout: { margin: { l: 50, r: 20, t: 10, b: 30 }, yaxis: { title: { text: "R" }, zeroline: true },
+              xaxis: { type: "date" }, height: 280, showlegend: false },
+  };
+}

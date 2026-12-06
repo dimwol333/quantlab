@@ -123,3 +123,23 @@ export const sweep: SweepSetup = {
   entry: 1.0895, entry_basis: "next open", filled_at: "2024-06-05T00:00:00Z", stop: 1.0941, target: 1.0701,
   risk_reward: 4.2, rr_below_min: false, status: "ACTIVE", bars_ago: 1, last_close: 1.082,
 };
+
+export const journalTrade = {
+  id: 1, symbol: "XAU_USD", account: "DEMO", direction: "LONG", setup: "4h range sweep",
+  entry_time: "2024-06-03T12:00:00Z", entry_price: "2300", stop_price: "2290", target_price: "2320",
+  exit_time: "2024-06-03T16:00:00Z", exit_price: "2320", size: null, risk_amount: "5", account_balance: "500",
+  pnl: "10", followed_plan: true, notes: "", status: "CLOSED", r_multiple: 2, planned_r: 2, risk_pct: 1,
+  session: "New York", created_at: "2024-06-03T12:00:00Z",
+} as const;
+
+const row = (key: string, avg: number | null) => ({ key, trades: 3, win_rate: 0.33, avg_r: avg, total_r: (avg ?? 0) * 3 });
+
+export const journalStats = {
+  trades: 3, wins: 1, losses: 2, win_rate: 1 / 3, avg_r: 0, total_r: 0, avg_win_r: 2, avg_loss_r: -1,
+  breakeven_win_rate: 1 / 3, profit_factor: 1, t_stat: 0, max_drawdown_r: 2, longest_losing_streak: 2, total_pnl: 0,
+  verdict: "Too few closed trades to judge (3 of at least 30).",
+  equity_curve: [{ ts: "2024-06-03T16:00:00Z", cum_r: 2 }, { ts: "2024-06-04T16:00:00Z", cum_r: 1 }],
+  by_setup: [row("4h range sweep", 0)], by_session: [row("New York", null)], by_direction: [row("LONG", -0.5)],
+  by_weekday: [], by_plan: [row("followed plan", 0)],
+  rules: { max_risk_pct: 1, oversized_trades: [2], daily_loss_limit: 2, trades_after_daily_limit: [], trades_without_risk_info: 1 },
+};
