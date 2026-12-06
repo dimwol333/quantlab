@@ -142,6 +142,7 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
             rollovers=self.rolls,
             start=start,
             end=end,
+            reverse_on_opposite=type(strat).reverse_on_opposite,
         )
 
     def _eval(

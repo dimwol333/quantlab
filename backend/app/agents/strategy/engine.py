@@ -20,6 +20,10 @@ Realism rules:
   the signal bar's close.
 * P&L converts quote to account currency with the per-bar rate series.
 
+With ``reverse_on_opposite`` (default) an opposite entry signal closes and
+reverses an open position; bracket strategies turn it off so only the stop or
+target (or an explicit exit signal) ends a trade.
+
 Only bars in [start, end] trade. Indicators may use earlier bars (warm-up)
 because signals are causal. A position still open at ``end`` is closed at that
 bar's close (exit reason END).
@@ -141,6 +145,7 @@ def simulate(
     rollovers: list[int],
     start: int,
     end: int,
+    reverse_on_opposite: bool = True,
 ) -> SimResult:
     o, h, lo, c = (a.tolist() for a in (data.open, data.high, data.low, data.close))
     q2a = quote_to_account.tolist()
@@ -240,7 +245,8 @@ def simulate(
         if t < end:
             want = entry_sig[t]
             stop_ok = sd[t] == sd[t] and sd[t] > 0  # not NaN, positive
-            if (pos == 1 and (xl[t] or want == -1)) or (pos == -1 and (xs[t] or want == 1)):
+            flip = reverse_on_opposite and want == -pos
+            if (pos == 1 and (xl[t] or flip)) or (pos == -1 and (xs[t] or flip)):
                 pending_exit = True
             if want and stop_ok and (pos == 0 or (pending_exit and want == -pos)):
                 pending_entry, pending_stop = want, sd[t]

@@ -132,7 +132,9 @@ opposite liquidity; see ASSUMPTIONS A-130 and A-133), and `one_candle_4h` (the 9
 New York 4h candle's manipulation-then-distribution model on 1h bars; A-137), and
 `one_candle_ict` / `one_candle_ict_smt`: the full version on 5m/15m bars with 4h/daily
 FVG, order-block and breaker context, Type 1/Type 2 bias, CISD or inverse-FVG
-entries and optional SMT against silver (A-138, A-139). Nothing in the UI can place an order.
+entries and optional SMT against silver (A-138, A-139), and `candle_range_4h`
+(2nd 4h candle sweeps the 1st candle's high/low and closes back inside; enter at the
+3rd candle's open, stop beyond the wick, 2R target; A-142). Nothing in the UI can place an order.
 
 Frontend development with hot reload (API from `docker compose up`):
 

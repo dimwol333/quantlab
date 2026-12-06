@@ -445,7 +445,7 @@ async def test_scan_job_backtests_each_pair_and_reports_progress(
     failed = await execute_job(ctx, job2.id)
     assert failed.status is JobStatus.FAILED
     assert failed.result is not None
-    assert failed.result["ERROR"] == failed.result["total"] == 17
+    assert failed.result["ERROR"] == failed.result["total"] == 18
     assert "engine exploded" in failed.result["rows"][0]["error"]
 
 
@@ -479,6 +479,7 @@ async def test_research_api(
         "one_candle_4h",
         "one_candle_ict",
         "one_candle_ict_smt",
+        "candle_range_4h",
     }
     one = await client.get("/api/v1/strategies/donchian_breakout", headers=h)
     assert one.json()["grid_combinations"] == 12

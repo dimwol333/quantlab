@@ -489,3 +489,12 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   different strategy, not robustness. Earlier asia/london/one-candle results were
   computed before this change; their stability check was stricter than intended
   (the other failed checks and the holdout results are unaffected).
+- **A-142 4h candle range sweep (`candle_range_4h`).** Your rule, as specified:
+  candle 1 sets the range; candle 2's wick goes beyond candle 1's low (high) and
+  candle 2 closes back inside candle 1's range (sweeping both sides: no setup);
+  enter at candle 3's open against the sweep; stop 0.1 x 4h ATR beyond candle 2's
+  wick; target 2R; only the stop or the target ends a trade (opposite setups
+  neither close nor reverse it: `reverse_on_opposite = False` in the engine).
+  4h candles use the New York 17:00 alignment and are built from whatever bars
+  the strategy runs on, so on 15m or 5m bars the order of stop and target hits
+  inside a 4h candle is known instead of assumed (stop first).

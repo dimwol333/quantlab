@@ -103,6 +103,7 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             rollovers=[0] * n,
             start=0,
             end=n - 1,
+            reverse_on_opposite=type(strat).reverse_on_opposite,
         )
         last = n - 1
         open_trade = sim.trades[-1] if sim.trades and sim.trades[-1].exit_reason == "END" else None

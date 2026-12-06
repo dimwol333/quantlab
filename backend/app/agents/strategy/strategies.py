@@ -30,8 +30,10 @@ import pandas as pd
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.agents.strategy import ict
 from app.agents.technical import indicators as ind
 from app.agents.technical.indicators import FloatArray
+from app.core.enums import Timeframe
 from app.core.timeutil import NEW_YORK
 
 
@@ -108,6 +110,8 @@ class Strategy(ABC):
     #: Parameters that define *what* is traded (e.g. session hours), not tuning knobs:
     #: the sensitivity check does not shift them (a shifted hour is another strategy).
     structural_params: ClassVar[frozenset[str]] = frozenset()
+    #: False for pure bracket strategies: an opposite signal does not close a position.
+    reverse_on_opposite: ClassVar[bool] = True
     name: ClassVar[str]
     version: ClassVar[str]
     description: ClassVar[str]
@@ -946,6 +950,78 @@ STRATEGIES: dict[str, type[Strategy]] = {
     )
 }
 
+
+# ----------------------------------------------------------------- 4h candle range
+
+
+class CandleRangeParams(StrategyParams):
+    atr_buffer: float = Field(
+        default=0.1, ge=0, description="stop beyond the sweep wick, in 4h ATRs"
+    )
+    reward_r: float = Field(default=2.0, gt=0, description="target = reward_r x the risk")
+
+
+class CandleRangeSweep(Strategy):
+    """4h candle range sweep with a fixed-R bracket (A-142).
+
+    Candle 1 sets the range. Candle 2 sweeps one side (wick beyond candle 1's low
+    or high) and closes back inside candle 1's range; sweeping both sides is no
+    setup. Enter at candle 3's open against the sweep (low swept: long), stop
+    ``atr_buffer`` 4h ATRs beyond candle 2's wick, target ``reward_r`` x the risk.
+    Only the stop or the target ends a trade. 4h candles are built from the bars
+    given (4h itself, or 1h/15m/5m, which settle stop/target hits in the right order).
+    """
+
+    name = "candle_range_4h"
+    version = "1.0.0"
+    description = (
+        "4h candle range sweep: the 2nd 4h candle wicks beyond the 1st candle's low (high) "
+        "and closes back inside its range; buy (sell) the 3rd candle's open; stop just "
+        "beyond the 2nd candle's wick; target 2R; only stop or target exits."
+    )
+    Params = CandleRangeParams
+    grid: ClassVar[dict[str, list[Any]]] = {"atr_buffer": [0.1]}
+    structural_params: ClassVar[frozenset[str]] = frozenset({"reward_r"})
+    reverse_on_opposite: ClassVar[bool] = False
+
+    def generate_signals(self, data: PriceData, params: StrategyParams) -> Signals:
+        assert isinstance(params, CandleRangeParams)
+        n = len(data)
+        entry, exit_long, exit_short = _empty(n)
+        stop, target = np.full(n, np.nan), np.full(n, np.nan)
+        if n < 3:
+            return Signals(entry, exit_long, exit_short, stop, target)
+        secs = np.diff(np.array([t.timestamp() for t in data.ts]))
+        values, counts = np.unique(secs, return_counts=True)
+        step = timedelta(seconds=float(values[counts.argmax()]))
+        if step > timedelta(hours=4):
+            return Signals(entry, exit_long, exit_short, stop, target)
+        h4 = ict.higher_timeframe(
+            data.ts, data.open, data.high, data.low, data.close, step, Timeframe.H4
+        )
+        atr4 = ind.atr(h4.high, h4.low, h4.close, params.atr_period)
+        m = len(h4.ts)
+        # the LTF bar at whose close each 4h candle is complete
+        done_at = np.searchsorted(h4.closed, np.arange(m + 1), side="left")
+        for k in range(1, m):
+            i = int(done_at[k])
+            if i >= n or done_at[k + 1] == i or h4.current[i] != k:
+                continue  # not complete yet, or a data gap merged candles
+            lo_a, hi_a = h4.low[k - 1], h4.high[k - 1]
+            lo_b, hi_b, c_b = h4.low[k], h4.high[k], h4.close[k]
+            swept_low, swept_high = lo_b < lo_a, hi_b > hi_a
+            if swept_low == swept_high or not lo_a < c_b < hi_a:
+                continue
+            d = 1 if swept_low else -1
+            if (d < 0 and not params.allow_short) or not np.isfinite(atr4[k]):
+                continue
+            stop_d = (c_b - lo_b if d > 0 else hi_b - c_b) + params.atr_buffer * atr4[k]
+            if stop_d > 0:
+                entry[i], stop[i], target[i] = d, stop_d, params.reward_r * stop_d
+        return Signals(entry, exit_long, exit_short, stop, target)
+
+
+STRATEGIES[CandleRangeSweep.name] = CandleRangeSweep
 
 # Strategies defined in other modules register themselves on import (they build on the
 # base classes above); importing them here keeps every strategy in one registry.
