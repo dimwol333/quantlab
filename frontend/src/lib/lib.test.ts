@@ -112,6 +112,11 @@ describe("api client", () => {
     configureClient(() => null, () => undefined);
   });
 
+  it("explains an HTML error page instead of failing to parse it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html><h1>502 Bad Gateway</h1></html>", { status: 502 })));
+    await expect(request("GET", "/x")).rejects.toThrow(/API is not reachable \(HTTP 502\)/);
+  });
+
   it("logs in with a form-encoded body", async () => {
     const fetchMock = mockFetch({ "POST /api/v1/auth/token": { access_token: "abc", token_type: "bearer" } });
     await expect(login("admin", "pw")).resolves.toBe("abc");

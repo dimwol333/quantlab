@@ -59,7 +59,17 @@ export async function request<T>(method: string, path: string, opts: { query?: Q
   }
   const res = await fetch(buildUrl(path, opts.query), { method, headers, body });
   const text = await res.text();
-  const data: unknown = text ? JSON.parse(text) : null;
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // an HTML error page from the proxy (e.g. 502): the API itself did not answer
+    throw new ApiError(
+      res.status,
+      `The QuantLab API is not reachable (HTTP ${res.status}). It may still be starting: ` +
+        "wait a few seconds and refresh, or check that the api container is running (docker compose ps).",
+    );
+  }
   if (!res.ok) {
     if (res.status === 401 && token) onUnauthorized();
     throw new ApiError(res.status, detailOf(data, res.statusText || "request failed"));

@@ -4,15 +4,20 @@ server {
     listen 80;
     root /usr/share/nginx/html;
 
+    # Resolve the API's address through Docker's DNS on every request (cached 10s),
+    # so a restarted or rebuilt api container is found again without restarting us.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $api_upstream ${API_UPSTREAM};
+
     location /api/ {
-        proxy_pass ${API_UPSTREAM};
+        proxy_pass $api_upstream;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 300s;
     }
 
     location = /health {
-        proxy_pass ${API_UPSTREAM};
+        proxy_pass $api_upstream;
     }
 
     location /assets/ {
