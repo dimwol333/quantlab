@@ -601,3 +601,8 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   38.0% wins, 40.5% needed, -0.063R +/- 0.07, -85R (EURUSD -29R, USDCHF -37R, GBPJPY
   -19R); any later candle 2,997 trades, 37.1% wins, -0.085R +/- 0.04, -256R. The A-148
   rules over the same years: -84R at 1:2 and -79R at 1:1.5.
+  Without Monday entries (Sunday 17:00 to Monday 17:00 New York), same ten years: next
+  candle 1,073 trades, 39.8% wins, 40.6% needed, -0.020R +/- 0.07, -21R (EURUSD -2R,
+  GBPJPY -4R, USDCHF -15R); any later candle 2,423 trades, 38.1% wins, -0.061R +/- 0.05,
+  -147R. Mondays were the worst weekday in both versions (-0.21R and -0.15R per trade; in
+  2009-2016 about -0.08R and -0.11R). The rest of the week is still not profitable.
