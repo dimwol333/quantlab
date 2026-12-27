@@ -88,9 +88,14 @@ async def companion_series(
 
 
 def news_series(config: YamlConfig, sym: Symbol) -> dict[str, Any]:
-    """Snapshot fields with the scheduled high-impact releases for the symbol's currencies."""
+    """Snapshot fields with the scheduled high-impact releases that move the symbol.
+
+    US releases count for every FX pair, including crosses without the dollar.
+    """
     cal = config.news_calendar
     currencies = {c for c in (sym.base_currency, quote_currency(sym)) if c}
+    if sym.asset_class is AssetClass.FX:
+        currencies.add("USD")
     return {
         "news_ts": cal.times_for(currencies),
         "news_start": datetime.combine(cal.coverage_start, time.min, tzinfo=UTC),

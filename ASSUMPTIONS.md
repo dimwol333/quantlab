@@ -409,8 +409,8 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   completing. Everything else (intact levels, stop, target, minimum R:R) is as in
   A-130. These need 1h bars, i.e. imported history or OANDA.
 - **A-134 CSV import (HistData).** 1-minute files (HistData Generic ASCII or
-  MetaTrader format, detected per file) are converted from a fixed UTC offset
-  (HistData: EST without DST, UTC-5) and aggregated onto the FX calendar
+  MetaTrader format, detected per file) are converted to UTC (HistData's clock: see
+  A-145; `--utc-offset` sets a fixed one for other sources) and aggregated onto the FX calendar
   (`expected_bar_starts`, New York 17:00 alignment). Bars the data does not cover
   from start to end are dropped (the first bar joined midway, the last unfinished
   bar); weekend minutes are ignored and counted; bars whose high/low contradict
@@ -512,7 +512,8 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
 - **A-144 News filter.** `config/news_calendar.yaml` lists the scheduled US jobs report
   and CPI (dates: ALFRED releases 50 and 10; 08:30 New York) and Fed rate decisions
   (federalreserve.gov; times before 2016 read from each meeting's minutes), 2009-2026.
-  Revision-only dates and unscheduled Fed moves are left out. A trade is "near news" when
+  Revision-only dates and unscheduled Fed moves are left out. They count for every FX
+  pair, also crosses without the dollar (GBP_JPY moves on US CPI too). A trade is "near news" when
   a release falls within 60 minutes, or one bar if longer, before or after its entry (so
   the signal bar and the entry bar both count). Every backtest reports results near and
   away from news; "avoid news" skips those *entries*. A trade already open is held
@@ -520,3 +521,27 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   are used, so nothing is known early. Other releases (PPI, GDP, retail sales, ECB, BoE)
   are not included, and spreads are not widened around releases, so real near-news
   results are likely worse than shown.
+- **A-145 HistData's clock.** HistData documents its files as EST without daylight
+  saving. They are not: measured on EURUSD, GBPJPY, USDCHF and XAUUSD (2009 to March
+  2025), the 08:30 New York jobs-report and CPI spikes and the weekly open and close
+  sit an hour late all summer under that reading. The files move one hour with US
+  daylight saving until 2018 and with European daylight saving from 2019. With that
+  rule the week runs Sunday 17:00 to Friday 17:00 New York in every season (gold
+  opens at 18:00). Bars imported before this fix are an hour late in summer, which
+  shifts sessions, 4h/daily candles and news windows: import the files again (the
+  import clears the stretches it covers first). Intraday results from before are void.
+- **A-146 Previous-day break and retest (`prev_day_break_retest`).** Your rule: two
+  30m candles in a row close beyond yesterday's high (low); enter when price returns
+  to that level. Yesterday is 17:00 to 17:00 New York; both closes and the retest must
+  fall in the same day; only the first break and first retest per side and day count.
+  Entry on the touch or after the retest candle closes beyond the level again; stop
+  at the middle of yesterday's range, 2 ATRs, a quarter of the range or beyond the
+  breakout candles. No time exit. Use "Avoid news" with it for the CPI/FOMC/NFP rule.
+  Tested minute by minute on EURUSD, GBPJPY and USDCHF, January 2009 to March 2025,
+  entries within 60 minutes of CPI/FOMC/NFP skipped, spreads 0.8/2.2/1.3 pips plus 0.2
+  slippage on market exits, 480 entry/window/stop/target/holding combinations: pooled, none was
+  profitable in 2009-2018. Without costs the average is about zero. Highest win rate:
+  64% (stop mid-range, target 0.5R), where 67% is needed to break even. GBPJPY, retest
+  candle close, stop mid-range, target 2R: -0.08R in 2009-2018 but +0.19R in 2019-2025
+  (404 trades, 41% wins, 34.5% needed). That was picked with hindsight, so it is a
+  candidate for a demo test, not evidence of an edge.

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import cli
 from app.core.config import UniverseEntry
-from app.core.enums import AssetClass, Timeframe
+from app.core.enums import AssetClass, Timeframe, VolumeType
 from app.models import OHLCV, Symbol
 from app.services.csv_import import CsvImportError, import_paths
 from app.services.symbols import sync_universe
@@ -147,3 +147,34 @@ def test_import_csv_cli(
     assert "no such file" in json.loads(capsys.readouterr().out)["error"]
     with pytest.raises(SystemExit):
         cli.main(["import-csv", str(tmp_path), "--timeframes", "2h"])
+
+
+async def test_reimport_clears_bars_left_at_wrong_times(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    """Bars from an import with the wrong clock must not survive a corrected one (A-145)."""
+    sym = await seed(session)
+    gap = MONDAY.replace(hour=7)  # no minutes in the files between 07:00 and 08:00
+    lines = histdata_lines(MONDAY, 120) + histdata_lines(MONDAY.replace(hour=8), 60)
+    (tmp_path / "DAT_ASCII_XAUUSD_M1_2024.csv").write_text(lines)
+
+    def stale(ts: datetime) -> OHLCV:
+        one = Decimal(1)
+        return OHLCV(
+            symbol_id=sym.id,
+            timeframe=Timeframe.H1,
+            ts=ts,
+            open=one,
+            high=one,
+            low=one,
+            close=one,
+            volume_type=VolumeType.TICK,
+            source="histdata",
+        )
+
+    earlier = MONDAY.replace(month=5, day=6)  # outside the files: kept
+    session.add_all([stale(gap), stale(earlier)])
+    await session.commit()
+    await import_paths(session, [tmp_path], timeframes=[Timeframe.H1])
+    ts = list(await session.scalars(select(OHLCV.ts).order_by(OHLCV.ts)))
+    assert ts == [earlier, MONDAY, MONDAY.replace(hour=6), MONDAY.replace(hour=8)]

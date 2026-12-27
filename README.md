@@ -91,8 +91,8 @@ key; gold and silver from COMEX futures). Live intraday FX needs `OANDA_API_TOKE
 1. On histdata.com, download the **1-minute "Generic ASCII"** (or MetaTrader) files
    for the pairs you want, e.g. XAUUSD and EURUSD, one zip per year.
 2. Put the zips in `data/histdata/` in this folder (no need to unzip).
-3. Import (builds 1h and 4h bars on the FX calendar; the files are EST without
-   daylight saving, i.e. UTC-5, which is the default):
+3. Import (builds 1h and 4h bars on the FX calendar and corrects HistData's clock,
+   which is an hour off its documentation in summer; A-145):
 
 ```bash
 docker compose exec api python -m app.cli import-csv /data/histdata
@@ -153,7 +153,9 @@ New York 4h candle's manipulation-then-distribution model on 1h bars; A-137), an
 FVG, order-block and breaker context, Type 1/Type 2 bias, CISD or inverse-FVG
 entries and optional SMT against silver (A-138, A-139), and `candle_range_4h`
 (2nd 4h candle sweeps the 1st candle's high/low and closes back inside; enter at the
-3rd candle's open, stop beyond the wick, 2R target; A-142). Nothing in the UI can place an order.
+3rd candle's open, stop beyond the wick, 2R target; A-142), and
+`prev_day_break_retest` (two 30m closes beyond yesterday's high/low, enter on the
+retest; 5m or 15m bars; A-146). Nothing in the UI can place an order.
 
 Frontend development with hot reload (API from `docker compose up`):
 

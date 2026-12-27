@@ -115,9 +115,9 @@ test("market scan backtests every strategy and ranks the results", async ({ page
   // Only EUR_USD and XAU_USD have (synthetic) bars; the other pairs are reported as data errors.
   await expect(page.getByTestId("scan-status")).toContainText("SUCCEEDED", { timeout: 240_000 });
   const board = page.getByTestId("leaderboard");
-  // header + 2 symbols x 17 strategies (the SMT strategy needs silver/GBP_USD bars: error)
+  // header + 2 symbols x 18 strategies (the SMT strategy needs silver/GBP_USD bars: error)
   // + the Strategy Lab test's "avoid news" run, ranked separately from the plain one
-  await expect(board.getByRole("row")).toHaveCount(36);
+  await expect(board.getByRole("row")).toHaveCount(38);
   await expect(board.getByText("· no news")).toHaveCount(1);
   await expect(board.getByRole("cell", { name: "EUR_USD" }).first()).toBeVisible();
 });

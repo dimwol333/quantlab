@@ -3,6 +3,7 @@ from __future__ import annotations
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
@@ -22,10 +23,15 @@ def utc(*a: int) -> datetime:
 
 
 def histdata_lines(start_utc: datetime, n: int, price: float = 100.0) -> str:
-    """Generic ASCII minutes: price rises 0.01 per minute; EST without DST (UTC-5)."""
+    """Generic ASCII minutes on HistData's clock: price rises 0.01 per minute."""
     out = []
+    summer = (  # A-145: US daylight saving to 2018, European from 2019
+        start_utc.astimezone(ZoneInfo("America/New_York")).utcoffset() == timedelta(hours=-4)
+        if start_utc.year < 2019
+        else start_utc.astimezone(ZoneInfo("Europe/London")).utcoffset() == timedelta(hours=1)
+    )
     for i in range(n):
-        local = start_utc - timedelta(hours=5) + timedelta(minutes=i)
+        local = start_utc - timedelta(hours=4 if summer else 5) + timedelta(minutes=i)
         o = price + i * 0.01
         out.append(f"{local:%Y%m%d %H%M%S};{o:.6f};{o + 0.05:.6f};{o - 0.05:.6f};{o + 0.01:.6f};0")
     return "\n".join(out) + "\n"
@@ -39,7 +45,7 @@ def test_parse_histdata_and_metatrader_formats_to_utc() -> None:
     generic = parse_minutes(
         b"20240603 000000;1.1;1.2;1.0;1.15;0\n20240603 000100;1.15;1.2;1.1;1.12;0\n"
     )
-    assert generic.index[0] == pd.Timestamp("2024-06-03 05:00", tz="UTC")  # EST is UTC-5 all year
+    assert generic.index[0] == pd.Timestamp("2024-06-03 04:00", tz="UTC")  # summer: UTC-4
     assert generic.iloc[1].tolist() == [1.15, 1.2, 1.1, 1.12]
     mt = parse_minutes(b"2024.06.03,00:00,1.1,1.2,1.0,1.15,0\n")
     assert mt.index[0] == generic.index[0]
@@ -53,6 +59,24 @@ def test_parse_histdata_and_metatrader_formats_to_utc() -> None:
     assert parse_minutes(b"\n\n").empty
     with pytest.raises(CsvImportError, match="unrecognised"):
         parse_minutes(b"Date,Open,High,Low,Close\n")
+
+
+@pytest.mark.parametrize(
+    ("line", "utc_time"),
+    [
+        # US jobs reports (08:30 New York) carry the stamp 08:30 all year, except in the
+        # weeks from 2019 on when US clocks have changed and European ones have not
+        ("20180105 083000", "2018-01-05 13:30"),
+        ("20180706 083000", "2018-07-06 12:30"),
+        ("20180316 083000", "2018-03-16 12:30"),  # US summer, European winter: 2018 rule
+        ("20240105 083000", "2024-01-05 13:30"),
+        ("20240705 083000", "2024-07-05 12:30"),
+        ("20240315 073000", "2024-03-15 12:30"),  # same weeks from 2019: European rule
+    ],
+)
+def test_histdata_summer_clock(line: str, utc_time: str) -> None:
+    out = parse_minutes(f"{line};1.1;1.2;1.0;1.15;0\n".encode())
+    assert out.index[0] == pd.Timestamp(utc_time, tz="UTC")
 
 
 def test_ticker_from_file_name() -> None:

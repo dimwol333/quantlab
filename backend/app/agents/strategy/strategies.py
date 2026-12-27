@@ -1025,7 +1025,7 @@ STRATEGIES[CandleRangeSweep.name] = CandleRangeSweep
 
 # Strategies defined in other modules register themselves on import (they build on the
 # base classes above); importing them here keeps every strategy in one registry.
-from app.agents.strategy import one_candle_ict  # noqa: E402, F401
+from app.agents.strategy import one_candle_ict, prev_day_break  # noqa: E402, F401
 
 
 def get_strategy(name: str) -> Strategy:

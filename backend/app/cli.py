@@ -99,7 +99,7 @@ async def import_csv(
     paths: list[str],
     timeframes: list[Timeframe],
     symbol: str | None,
-    utc_offset: float,
+    utc_offset: float | None,
     replace: bool,
 ) -> dict[str, Any]:
     settings = get_settings()
@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--timeframes", type=_timeframes, default=[Timeframe.H1, Timeframe.H4])
     imp.add_argument("--symbol", help="override the symbol read from the file names")
     imp.add_argument(
-        "--utc-offset", type=float, default=-5.0, help="file time zone (HistData: -5, no DST)"
+        "--utc-offset", type=float, default=None, help="fixed file time zone (default: HistData)"
     )
     imp.add_argument("--replace", action="store_true", help="delete bars from another source first")
     sub.add_parser("calendars")

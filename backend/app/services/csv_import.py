@@ -6,9 +6,10 @@ Supported line formats (no header; detected from the first line):
   (``YYYYMMDD HHMMSS;open;high;low;close;volume``)
 * MetaTrader: ``2024.06.03,00:00,1.084500,1.084600,1.084400,1.084550,0``
 
-HistData timestamps are Eastern Standard Time *without* daylight saving, i.e. a
-fixed UTC-5 (``utc_offset_hours = -5``, the default). Other sources can pass
-their own fixed offset.
+HistData documents its clock as Eastern Standard Time without daylight saving
+(UTC-5), but the files do move in summer: by one hour during US daylight saving
+until 2018 and during European daylight saving from 2019 (A-145). That clock is the
+default (``utc_offset_hours = None``). Other sources can pass their own fixed offset.
 
 Minutes are aggregated into 1h, 4h and 1d bars on the same FX calendar the rest
 of QuantLab uses (``expected_bar_starts`` with New York 17:00 alignment), so an
@@ -103,7 +104,19 @@ def iter_csv_sources(paths: Iterable[Path]) -> Iterable[tuple[str, bytes]]:
 # ----------------------------------------------------------------- parsing
 
 
-def parse_minutes(raw: bytes, utc_offset_hours: float = -5.0) -> pd.DataFrame:
+def histdata_to_utc(local: pd.Series) -> pd.DatetimeIndex:
+    """HistData file times to UTC (see the module docstring for its clock)."""
+    winter = pd.DatetimeIndex(local) + pd.Timedelta(hours=5)
+    utc = winter.tz_localize("UTC")
+    # both clocks change at the weekend, when the market is closed, so it does not
+    # matter that the hour used for the lookup is itself up to an hour off
+    us = (utc.tz_convert("America/New_York").tz_localize(None) - winter) == pd.Timedelta(hours=-4)
+    eu = (utc.tz_convert("Europe/London").tz_localize(None) - winter) == pd.Timedelta(hours=1)
+    summer = np.where(winter.year < 2019, us, eu)
+    return utc - pd.to_timedelta(summer.astype(np.int64), unit="h")
+
+
+def parse_minutes(raw: bytes, utc_offset_hours: float | None = None) -> pd.DataFrame:
     """Parse one file into a UTC-indexed frame of open/high/low/close (float)."""
     text = raw.decode("utf-8-sig", errors="replace")
     first = next((ln for ln in text.splitlines() if ln.strip()), "")
@@ -118,9 +131,13 @@ def parse_minutes(raw: bytes, utc_offset_hours: float = -5.0) -> pd.DataFrame:
         local = pd.to_datetime(df["d"] + " " + df["t"], format="%Y.%m.%d %H:%M")
     else:
         raise CsvImportError(f"unrecognised line format: {first[:60]!r}")
-    utc = (local - pd.Timedelta(hours=utc_offset_hours)).dt.tz_localize("UTC")
+    utc = (
+        histdata_to_utc(local)
+        if utc_offset_hours is None
+        else pd.DatetimeIndex(local - pd.Timedelta(hours=utc_offset_hours)).tz_localize("UTC")
+    )
     out = df[["open", "high", "low", "close"]].astype(np.float64)
-    out.index = pd.DatetimeIndex(utc, name="ts")
+    out.index = utc.rename("ts")
     bad = (out["high"] < out[["open", "close", "low"]].max(axis=1)) | (
         out["low"] > out[["open", "close", "high"]].min(axis=1)
     )
@@ -183,6 +200,17 @@ def _dec(x: float) -> Decimal:
     return Decimal(f"{x:.6f}")
 
 
+def _stretches(ts: pd.DatetimeIndex) -> list[tuple[datetime, datetime]]:
+    """First and last bar of every stretch without a gap of more than a week."""
+    if ts.empty:
+        return []
+    cuts = np.flatnonzero(np.diff(ts.as_unit("ns").asi8) > pd.Timedelta(days=7).value)
+    starts, ends = np.r_[0, cuts + 1], np.r_[cuts, len(ts) - 1]
+    return [
+        (ts[a].to_pydatetime(), ts[b].to_pydatetime()) for a, b in zip(starts, ends, strict=True)
+    ]
+
+
 async def store_bars(
     session: AsyncSession,
     symbol: Symbol,
@@ -212,6 +240,18 @@ async def store_bars(
             delete(OHLCV).where(OHLCV.symbol_id == symbol.id, OHLCV.timeframe == timeframe)
         )
         replaced = int(res.rowcount or 0)  # type: ignore[attr-defined]
+    else:
+        # an earlier import of these files may have left bars at times that have none
+        # now (its clock was wrong in summer): clear each stretch the files cover
+        for start, end in _stretches(pd.DatetimeIndex(bars.index)):
+            await session.execute(
+                delete(OHLCV).where(
+                    OHLCV.symbol_id == symbol.id,
+                    OHLCV.timeframe == timeframe,
+                    OHLCV.ts >= start,
+                    OHLCV.ts <= end,
+                )
+            )
     prices = bars[["open", "high", "low", "close"]].to_numpy(dtype=np.float64)
     rows = [
         {
@@ -248,7 +288,7 @@ async def import_paths(
     *,
     timeframes: list[Timeframe],
     symbol: str | None = None,
-    utc_offset_hours: float = -5.0,
+    utc_offset_hours: float | None = None,
     replace: bool = False,
 ) -> list[ImportReport]:
     """Import every CSV under ``paths``. Files are grouped by symbol (from the file
