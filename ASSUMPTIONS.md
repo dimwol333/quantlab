@@ -597,3 +597,7 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   candle body is worse (-0.13R). Without the news filter: -0.061R and -0.088R, no real
   difference. A second, separately written simulation gives the same 2021-March 2025
   trades. Not added to the app.
+  Last ten years only (11 December 2016 to 11 December 2026): next candle 1,355 trades,
+  38.0% wins, 40.5% needed, -0.063R +/- 0.07, -85R (EURUSD -29R, USDCHF -37R, GBPJPY
+  -19R); any later candle 2,997 trades, 37.1% wins, -0.085R +/- 0.04, -256R. The A-148
+  rules over the same years: -84R at 1:2 and -79R at 1:1.5.
