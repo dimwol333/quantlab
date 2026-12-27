@@ -586,3 +586,14 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   -0.058R +/- 0.05 per trade, -132R (EURUSD -78R, USDCHF -37R, GBPJPY -18R). The nearer
   target wins more often but not often enough; all three pairs together lose in each of
   the three periods. The strategy in the app keeps its 1:2 target.
+- **A-149 Previous-day break, touch entry with a candle-sized stop.** Two 30m closes in a
+  row beyond yesterday's high/low, entry the moment price touches the level again, stop
+  1.5 x the range (wick to wick) of the first of the two candles, target 1:1.5, all listed
+  red news skipped (60 minutes each side). Same data as A-148, one trade at a time per
+  pair, first setup per side and day. Retest on the very next candle: 2,222 trades, 37.9%
+  wins, 40.4% needed, -0.063R +/- 0.05, -140R (EURUSD -48R, USDCHF -80R, GBPJPY -12R).
+  Retest on any later candle that day: 4,940 trades, 37.0% wins, 40.5% needed, -0.087R
+  +/- 0.03, -432R; all three pairs lose in all three periods. Sizing the stop from the
+  candle body is worse (-0.13R). Without the news filter: -0.061R and -0.088R, no real
+  difference. A second, separately written simulation gives the same 2021-March 2025
+  trades. Not added to the app.
