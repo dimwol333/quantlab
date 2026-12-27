@@ -617,3 +617,20 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   762 trades, 36.7% wins, -0.092R +/- 0.09, -70R. Last five years: 184 trades, 40.2%
   wins, -0.3R, and 401 trades, 37.9% wins, -24R. With spreads of 0.15 or 0.50 dollars the
   ten-year totals stay negative (-21R to -36R and -46R to -92R).
+- **A-150 Three simple strategies.** Rules fixed before testing, on EURUSD, GBPJPY,
+  USDCHF and gold, ten years to 11 December 2026. No entries within an hour of listed red
+  news (the daily strategies wait until it has passed); Mondays allowed. Spreads, slippage
+  and swaps included (policy rate difference less 1% a year for the broker).
+  1. Trend: daily close beyond the 55-day high/low, exit on a close beyond the opposite
+     20-day extreme, stop 2 x ATR(20). 168 trades, -2.7R (-0.016R +/- 0.32). Gold +24.7R
+     on 37 trades, of which one trade (September 2025 to March 2026) made 17.3R; the three
+     pairs lose 27R. 2009-2016: +8.3R, gold +4.9R.
+  2. Dip: with the 200-day average, RSI(2) under 10 (over 90 for sells), exit on a close
+     across the 5-day average, stop 2 x ATR(20). 471 trades, 61.8% wins, 63.1% needed,
+     -6.2R (-0.013R +/- 0.05). 2009-2016: -21.5R.
+  3. London breakout: first break before noon of the midnight to 07:00 London range, stop
+     on the other side, target 1:1.5, closed by 17:00. 8,236 trades, 42.6% wins, 45.1%
+     needed, -385R (-0.047R +/- 0.02). 2009-2016: -206R.
+  Nearby settings do not change the picture. A separately written version of the gold trend
+  test gives the same 36 closed trades. None has a proven edge; trend following on gold is
+  the only one worth a demo test. Not added to the app.
