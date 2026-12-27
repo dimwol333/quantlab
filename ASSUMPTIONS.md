@@ -611,3 +611,9 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   trades, 39.3% wins, -0.033R +/- 0.07, -41R. EURUSD with any later candle made +18R (386
   trades, +0.046R +/- 0.13), all of it in 2026, after -40R in the five years before: not
   evidence of an edge.
+  Same rules on gold (XAUUSD, OANDA minute data, spread 0.30 dollars, no Mondays, setups
+  with a stop under twice the spread left out). Ten years to 11 December 2026: next
+  candle 347 trades, 37.5% wins, 40.4% needed, -0.075R +/- 0.13, -26R; any later candle
+  762 trades, 36.7% wins, -0.092R +/- 0.09, -70R. Last five years: 184 trades, 40.2%
+  wins, -0.3R, and 401 trades, 37.9% wins, -24R. With spreads of 0.15 or 0.50 dollars the
+  ten-year totals stay negative (-21R to -36R and -46R to -92R).
