@@ -536,7 +536,8 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   fall in the same day; only the first break and first retest per side and day count.
   Entry on the touch or after the retest candle closes beyond the level again; stop
   at the middle of yesterday's range, 2 ATRs, a quarter of the range or beyond the
-  breakout candles. No time exit. Use "Avoid news" with it for the CPI/FOMC/NFP rule.
+  breakout candles. The target is fixed at 1:2, both distances measured from the
+  actual entry price (version 1.1.0). No time exit. Use "Avoid news" with it for the CPI/FOMC/NFP rule.
   Tested minute by minute on EURUSD, GBPJPY and USDCHF, January 2009 to March 2025,
   entries within 60 minutes of CPI/FOMC/NFP skipped, spreads 0.8/2.2/1.3 pips plus 0.2
   slippage on market exits, 480 entry/window/stop/target/holding combinations: pooled, none was
@@ -545,3 +546,6 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   candle close, stop mid-range, target 2R: -0.08R in 2009-2018 but +0.19R in 2019-2025
   (404 trades, 41% wins, 34.5% needed). That was picked with hindsight, so it is a
   candidate for a demo test, not evidence of an edge.
+  With the 1:2 target alone (version 1.1.0), QuantLab on 15m bars rejects all three
+  pairs; win rate on the final 20% of the data: EURUSD 28.8%, USDCHF 32.1%, GBPJPY
+  42.4%. The setting that did best before that period was used for each.

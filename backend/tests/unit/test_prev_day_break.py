@@ -7,8 +7,10 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import pytest
 
+from app.agents.strategy.engine import CostModel, simulate
 from app.agents.strategy.prev_day_break import PrevDayBreak
 from app.agents.strategy.strategies import STRATEGIES, PriceData
+from app.core.config import UnitRule
 
 P = PrevDayBreak.Params
 OPEN = datetime(2024, 1, 8, 22, tzinfo=UTC)  # Monday 17:00 New York
@@ -93,3 +95,30 @@ def test_needs_bars_faster_than_30_minutes() -> None:
     )
     assert not PrevDayBreak().generate_signals(hourly, P()).entry.any()
     assert STRATEGIES["prev_day_break_retest"] is PrevDayBreak
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_target_is_exactly_twice_the_risk_from_the_real_entry(flip: bool) -> None:
+    """Also when the entry bar opens away from the signal's close, and after costs."""
+    assert PrevDayBreak.grid["reward_r"] == [2.0]
+    d = bars(BREAK + AWAY + RETEST + AWAY, flip)
+    d.open[B + 7] += 0.3
+    n = len(d)
+    for p in PrevDayBreak.combinations():
+        sim = simulate(
+            d,
+            PrevDayBreak().generate_signals(d, p),
+            initial_equity=100_000,
+            risk_fraction=0.01,
+            quote_to_account=np.ones(n),
+            cost=CostModel(0, 0, 0.02, 0.01, 0, 0, 0, 0),
+            unit_rule=UnitRule(step=1, min=1),
+            rollovers=[0] * n,
+            start=0,
+            end=n - 1,
+            reverse_on_opposite=False,
+        )
+        (t,) = sim.trades
+        assert abs(t.target_price - t.entry_price) == pytest.approx(
+            2 * abs(t.entry_price - t.stop_price)
+        )

@@ -155,7 +155,7 @@ entries and optional SMT against silver (A-138, A-139), and `candle_range_4h`
 (2nd 4h candle sweeps the 1st candle's high/low and closes back inside; enter at the
 3rd candle's open, stop beyond the wick, 2R target; A-142), and
 `prev_day_break_retest` (two 30m closes beyond yesterday's high/low, enter on the
-retest; 5m or 15m bars; A-146). Nothing in the UI can place an order.
+retest, 1:2 target; 5m or 15m bars; A-146). Nothing in the UI can place an order.
 
 Frontend development with hot reload (API from `docker compose up`):
 

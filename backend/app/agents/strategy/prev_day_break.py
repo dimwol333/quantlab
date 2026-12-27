@@ -12,7 +12,8 @@ sell. Only the first retest after the first such break of the day counts, one pe
   range from the level, "atr2" = 2 ATRs from the entry (30-minute candles),
   "candles" = ``atr_buffer`` ATRs beyond the breakout candles.
 
-Only the stop or the target ends a trade. 30-minute candles are built from 5m or 15m
+The target is 2 x the risk (1:2), measured from the actual entry price. Only the stop
+or the target ends a trade. 30-minute candles are built from 5m or 15m
 bars; on slower bars there are no signals. The engine enters at the open of the bar
 after the signal, so a "touch" entry fills close to the level, not exactly on it.
 """
@@ -53,16 +54,17 @@ class PrevDayBreakParams(StrategyParams):
 
 class PrevDayBreak(Strategy):
     name = "prev_day_break_retest"
-    version = "1.0.0"
+    version = "1.1.0"
     description = (
         "Two 30m candles in a row close beyond yesterday's high (low): buy (sell) when price "
-        "comes back to that level; only stop or target exits. Needs 5m or 15m bars."
+        "comes back to that level; target 1:2 from the entry; only stop or target exits. "
+        "Needs 5m or 15m bars."
     )
     Params = PrevDayBreakParams
     grid: ClassVar[dict[str, list[Any]]] = {
         "entry": ["touch", "close"],
         "stop": ["mid", "atr2", "candles"],
-        "reward_r": [1.0, 2.0, 3.0],
+        "reward_r": [2.0],
     }
     structural_params: ClassVar[frozenset[str]] = frozenset({"reward_r", "window"})
     reverse_on_opposite: ClassVar[bool] = False
