@@ -572,3 +572,13 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   2025, but on data not used to pick it, April 2025 to August 2026 (GBPUSD x USDJPY,
   which reproduces the earlier result), it lost: 97 trades, 28% wins, -0.20R. It is no
   longer a demo candidate.
+- **A-148 Previous-day break, final check on all three pairs.** Two 30m closes beyond
+  yesterday's high/low, retest candle closes beyond it again, stop at the middle of
+  yesterday's range, target 1:2, all listed red news skipped (60 minutes each side), one
+  trade at a time per pair, no time exit. Minute data: HistData to 21 March 2025, then
+  OANDA (Hugging Face, bunqi) to 11 December 2026; the two sources agree where they
+  overlap. 2,104 trades: 31.8% wins, 33.5% needed, -0.053R +/- 0.06 per trade, -111R.
+  EURUSD -0.105R, USDCHF -0.037R, GBPJPY -0.013R. In the newest data (252 trades, news
+  list limited to US releases until October 2026) GBPJPY fell to 24.7% wins and USDCHF
+  rose to 44.7% (76 trades) after losing in both earlier periods: the pair that looks
+  good keeps changing, which is what luck looks like.
