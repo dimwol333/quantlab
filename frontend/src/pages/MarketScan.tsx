@@ -9,6 +9,7 @@ import { day, num, pct } from "../lib/format";
 
 export default function MarketScan() {
   const [timeframe, setTimeframe] = useState("1d");
+  const [avoidNews, setAvoidNews] = useState(false);
   const [onlyValidated, setOnlyValidated] = useState(false);
   const start = useStartJob("/backtests/scan");
   const job = useJob(start.data?.job_id);
@@ -30,7 +31,7 @@ export default function MarketScan() {
 
   function run(e: FormEvent) {
     e.preventDefault();
-    start.mutate({ timeframe });
+    start.mutate({ timeframe, avoid_news: avoidNews });
   }
 
   const rows = board.data ?? [];
@@ -50,6 +51,8 @@ export default function MarketScan() {
               <option value="1d">1d</option><option value="4h">4h</option><option value="1h">1h</option><option value="15m">15m</option><option value="5m">5m</option>
             </select>
           </label>
+          <label className="check"><input type="checkbox" checked={avoidNews} aria-label="avoid news"
+            onChange={(e) => setAvoidNews(e.target.checked)} /> avoid news</label>
           <button type="submit" disabled={start.isPending || running}>{running ? "Scanning…" : "Run scan"}</button>
         </form>
         {start.error ? <ErrorBox error={start.error} /> : null}
@@ -76,7 +79,7 @@ export default function MarketScan() {
             <tbody>{rows.map((r, i) => (
               <tr key={r.backtest_id}>
                 <td>{i + 1}</td><td>{r.symbol}</td>
-                <td><Link to={`/backtests/${r.backtest_id}`}>{r.strategy}</Link></td>
+                <td><Link to={`/backtests/${r.backtest_id}`}>{r.strategy}</Link>{r.avoid_news ? " · no news" : ""}</td>
                 <td><Badge value={r.status} /></td><td>{r.checks_passed}/{r.checks_total}</td>
                 <td>{num(r.oos_sharpe)}</td><td>{pct(r.oos_total_return)}</td><td>{r.oos_trades ?? "—"}</td>
                 <td>{num(r.deflated_sharpe, 3)}</td>

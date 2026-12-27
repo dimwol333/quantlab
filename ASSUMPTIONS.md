@@ -509,3 +509,14 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   still says nothing about the future). Risk rules: more than 1% of the stated
   balance at risk, and any trade entered after two losing trades closed earlier the
   same New York day. Journal trades are shared by all users of one QuantLab install.
+- **A-144 News filter.** `config/news_calendar.yaml` lists the scheduled US jobs report
+  and CPI (dates: ALFRED releases 50 and 10; 08:30 New York) and Fed rate decisions
+  (federalreserve.gov; times before 2016 read from each meeting's minutes), 2009-2026.
+  Revision-only dates and unscheduled Fed moves are left out. A trade is "near news" when
+  a release falls within 60 minutes, or one bar if longer, before or after its entry (so
+  the signal bar and the entry bar both count). Every backtest reports results near and
+  away from news; "avoid news" skips those *entries*. A trade already open is held
+  through a release, and a skipped opposite signal does not close it. Only scheduled times
+  are used, so nothing is known early. Other releases (PPI, GDP, retail sales, ECB, BoE)
+  are not included, and spreads are not widened around releases, so real near-news
+  results are likely worse than shown.

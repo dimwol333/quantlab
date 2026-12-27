@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import bisect
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, time
 from decimal import Decimal
 from typing import Any
 
@@ -85,6 +85,17 @@ async def companion_series(
         return [float(by_ts[t][i]) if t in by_ts else None for t in ts]
 
     return ticker, {"companion_high": col(1), "companion_low": col(2), "companion_close": col(3)}
+
+
+def news_series(config: YamlConfig, sym: Symbol) -> dict[str, Any]:
+    """Snapshot fields with the scheduled high-impact releases for the symbol's currencies."""
+    cal = config.news_calendar
+    currencies = {c for c in (sym.base_currency, quote_currency(sym)) if c}
+    return {
+        "news_ts": cal.times_for(currencies),
+        "news_start": datetime.combine(cal.coverage_start, time.min, tzinfo=UTC),
+        "news_end": datetime.combine(cal.coverage_end, time.max, tzinfo=UTC),
+    }
 
 
 class BacktestDataError(LookupError):
@@ -211,6 +222,7 @@ class BacktestService:
         start: datetime | None = None,
         end: datetime | None = None,
         grid: dict[str, list[Any]] | None = None,
+        avoid_news: bool = False,
         job_id: uuid.UUID | None = None,
     ) -> tuple[Backtest, BacktestResult]:
         as_of = ensure_utc(as_of)
@@ -255,6 +267,7 @@ class BacktestService:
             source=rows[-1].source,
             adjusted=adjusted,
             **companion,
+            **news_series(self.config, sym),
         )
         inp = BacktestInput(
             symbol=sym.ticker,
@@ -266,6 +279,9 @@ class BacktestService:
             strategy=strategy,
             strategy_version=f"{ver.version}+{ver.code_hash}",
             grid=grid,
+            avoid_news=avoid_news,
+            news_before_minutes=self.config.news_calendar.before_minutes,
+            news_after_minutes=self.config.news_calendar.after_minutes,
         )
         agent = BacktestAgent(self.config.backtest, self.config.risk, self.config.technical)
         started = utcnow()
@@ -274,6 +290,8 @@ class BacktestService:
         cfg_payload = {
             "backtest": self.config.backtest.model_dump(mode="json"),
             "risk": self.config.risk.model_dump(mode="json"),
+            "avoid_news": avoid_news,
+            "news_window_minutes": [inp.news_before_minutes, inp.news_after_minutes],
         }
         run = await record_agent_run(
             self.session,
@@ -405,7 +423,7 @@ class BacktestService:
     async def leaderboard(
         self, *, timeframe: Timeframe, asset_class: AssetClass | None, status: str | None
     ) -> list[dict[str, Any]]:
-        """Latest backtest per (symbol, strategy) on ``timeframe``, best first.
+        """Latest backtest per (symbol, strategy, news filter) on ``timeframe``, best first.
 
         Only active symbols are ranked (symbols dropped from the universe keep their
         backtests, which stay visible in the backtest list).
@@ -413,14 +431,15 @@ class BacktestService:
         Ranked by: VALIDATED before REJECTED, then validation checks passed, then
         holdout (out-of-sample) Sharpe.
         """
+        filtered = func.coalesce(Backtest.config["avoid_news"].as_boolean(), False)
         stmt = (
             select(Backtest, Symbol.ticker, Symbol.asset_class, Strategy.name)
             .join(Symbol, Symbol.id == Backtest.symbol_id)
             .join(StrategyVersion, StrategyVersion.id == Backtest.strategy_version_id)
             .join(Strategy, Strategy.id == StrategyVersion.strategy_id)
             .where(Backtest.timeframe == timeframe, Symbol.is_active.is_(True))
-            .distinct(Backtest.symbol_id, Strategy.id)
-            .order_by(Backtest.symbol_id, Strategy.id, Backtest.created_at.desc())
+            .distinct(Backtest.symbol_id, Strategy.id, filtered)
+            .order_by(Backtest.symbol_id, Strategy.id, filtered, Backtest.created_at.desc())
         )
         if asset_class is not None:
             stmt = stmt.where(Symbol.asset_class == asset_class)
@@ -448,6 +467,7 @@ class BacktestService:
                     "oos_trades": oos.get("trade_count"),
                     "is_trades": ins.get("trade_count"),
                     "deflated_sharpe": out.get("deflated_sharpe"),
+                    "avoid_news": bool(bt.config.get("avoid_news", False)),
                     "params": bt.params,
                     "data_end": bt.data_end,
                     "created_at": bt.created_at,

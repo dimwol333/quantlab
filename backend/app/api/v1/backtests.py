@@ -57,6 +57,9 @@ class BacktestRequest(BaseModel):
         description="Override the strategy's optimisation grid",
         examples=[{"fast": [10, 20], "slow": [50, 100], "atr_mult": [2.0]}],
     )
+    avoid_news: bool = Field(
+        default=False, description="Skip entries around scheduled high-impact news"
+    )
 
     @model_validator(mode="after")
     def _check(self) -> BacktestRequest:
@@ -87,6 +90,7 @@ class BacktestSummary(BaseModel):
     data_end: datetime
     holdout_start: datetime
     git_commit: str
+    avoid_news: bool
     created_at: datetime
 
 
@@ -135,6 +139,7 @@ def _summary(b: Backtest, ticker: str, strategy: str) -> dict[str, Any]:
         "data_end": b.data_end,
         "holdout_start": b.holdout_start,
         "git_commit": b.git_commit,
+        "avoid_news": bool(b.config.get("avoid_news", False)),
         "created_at": b.created_at,
     }
 
@@ -156,6 +161,7 @@ async def create_backtest(
         "start": body.start.isoformat() if body.start else None,
         "end": body.end.isoformat() if body.end else None,
         "grid": body.grid,
+        "avoid_news": body.avoid_news,
     }
     return await enqueue_job(session, dispatcher, "backtest", params, user.username)
 
@@ -193,6 +199,9 @@ class ScanRequest(BaseModel):
     asset_class: AssetClass | None = Field(default=None, description="STOCK, FX or both")
     strategies: list[str] | None = Field(default=None, description="Default: all strategies")
     symbols: list[str] | None = Field(default=None, description="Default: every active symbol")
+    avoid_news: bool = Field(
+        default=False, description="Skip entries around scheduled high-impact news"
+    )
 
     @model_validator(mode="after")
     def _check(self) -> ScanRequest:
@@ -218,6 +227,7 @@ async def create_scan(
         "asset_class": body.asset_class.value if body.asset_class else None,
         "strategies": body.strategies,
         "symbols": [s.upper() for s in body.symbols] if body.symbols else None,
+        "avoid_news": body.avoid_news,
     }
     return await enqueue_job(session, dispatcher, "scan", params, user.username)
 
@@ -237,6 +247,7 @@ class LeaderboardEntry(BaseModel):
     oos_trades: int | None
     is_trades: int | None
     deflated_sharpe: float | None
+    avoid_news: bool
     params: dict[str, Any]
     data_end: datetime
     created_at: datetime

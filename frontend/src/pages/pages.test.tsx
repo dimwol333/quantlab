@@ -188,13 +188,14 @@ describe("strategy lab", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Grid must be valid JSON");
 
     fireEvent.change(grid, { target: { value: '{"fast": [10], "slow": [50]}' } });
+    await userEvent.click(screen.getByLabelText("avoid news"));
     await userEvent.click(screen.getByRole("button", { name: "Run backtest" }));
     const link = await screen.findByRole("link", { name: "open backtest" }, { timeout: 4000 });
     expect(link).toHaveAttribute("href", "/backtests/bt-1");
     expect(screen.getByTestId("job-status")).toHaveTextContent("SUCCEEDED");
     const post = fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "POST");
     expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({
-      strategy: "sma_crossover", symbol: "EUR_USD", timeframe: "1d", grid: { fast: [10], slow: [50] } });
+      strategy: "sma_crossover", symbol: "EUR_USD", timeframe: "1d", grid: { fast: [10], slow: [50] }, avoid_news: true });
   });
 });
 
@@ -229,6 +230,8 @@ describe("backtesting dashboard", () => {
     expect(screen.getByTestId("heatmap")).toHaveAttribute("data-traces", "heatmap");
     expect(screen.getByText(/collapses under ±20% shifts/)).toBeInTheDocument();
     expect(screen.getByText("UPTREND")).toBeInTheDocument();
+    expect(screen.getByText("NEAR_NEWS")).toBeInTheDocument();
+    expect(screen.getByText(/entries around high-impact news skipped/)).toBeInTheDocument();
     expect(await screen.findByText("STOP")).toBeInTheDocument();
   });
 
@@ -244,7 +247,7 @@ describe("market scan", () => {
     backtest_id: "bt-1", symbol: "XAU_USD", asset_class: "FX", strategy: "trend_pullback", timeframe: "1d",
     status: "VALIDATED", checks_passed: 8, checks_total: 8, failed_checks: [], oos_sharpe: 1.234,
     oos_total_return: 0.18, oos_trades: 42, is_trades: 160, deflated_sharpe: 0.97, params: {},
-    data_end: "2026-12-01T00:00:00Z", created_at: "2026-12-02T00:00:00Z", ...over,
+    avoid_news: false, data_end: "2026-12-01T00:00:00Z", created_at: "2026-12-02T00:00:00Z", ...over,
   });
 
   it("runs a scan, shows progress and ranks results", async () => {
@@ -273,6 +276,7 @@ describe("market scan", () => {
     expect(within(table).getByText("5/8")).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText("timeframe"), "4h");
+    await userEvent.click(screen.getByLabelText("avoid news"));
     await userEvent.click(screen.getByRole("button", { name: "Run scan" }));
     expect(await screen.findByText(/3 \/ 10 backtests/)).toBeInTheDocument();
     expect(await screen.findByText(/10 \/ 10 backtests/, undefined, { timeout: 4000 })).toBeInTheDocument();
@@ -280,9 +284,9 @@ describe("market scan", () => {
     // the table reloads when the scan ends
     await waitFor(() => expect(within(screen.getByTestId("leaderboard")).getAllByRole("row")).toHaveLength(4));
     const post = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/backtests/scan"));
-    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ timeframe: "4h" });
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ timeframe: "4h", avoid_news: true });
 
-    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByLabelText("only validated"));
     await waitFor(() => expect(within(screen.getByTestId("leaderboard")).getAllByRole("row")).toHaveLength(2));
   });
 

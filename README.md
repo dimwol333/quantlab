@@ -105,6 +105,14 @@ Add `--timeframes 1h,4h,1d --replace` to also replace the Yahoo daily series. A 
 is never mixed with another source; re-importing the same files is safe. Imported
 series are not updated automatically: import newer files to extend them.
 
+## News filter
+
+Every backtest splits its trades into those entered around scheduled high-impact US
+releases (jobs report, CPI, Fed decision) and the rest: see the **news** table under
+"Regimes" on the backtest page. Tick **Avoid news** in the Strategy Lab or Market Scan to
+skip those entries; the live signal of a strategy validated that way skips them too.
+Dates are in `config/news_calendar.yaml` (to the end of 2026; extend it yearly).
+
 ## Web app
 
 Pages: Market Overview, Forex Analysis, Stock Analysis (candlesticks with SMA 20/50/200,

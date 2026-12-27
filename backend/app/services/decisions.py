@@ -47,7 +47,7 @@ from app.models import (
 from app.providers.base import OHLCVProvider
 from app.providers.registry import ProviderRegistry
 from app.services.agent_runs import record_agent_run
-from app.services.backtests import companion_series
+from app.services.backtests import companion_series, news_series
 from app.services.symbols import get_symbol
 
 
@@ -248,7 +248,11 @@ class DecisionServices:
             comp_ticker, comp = await companion_series(self.session, self.config, sym, tf, ts)
             # without companion bars SMT never confirms, so the strategy stays flat
             companion = {"companion_symbol": comp_ticker, **(comp or {})}
-        snap = SignalSnapshot(ts=ts, **px, **companion)
+        news = news_series(self.config, sym)
+        snap = SignalSnapshot(
+            ts=ts, **px, **companion, news_ts=news["news_ts"], news_end=news["news_end"]
+        )
+        before, after = bt.config.get("news_window_minutes") or [60, 60]
         inp = SignalInput(
             symbol=sym.ticker,
             as_of=as_of,
@@ -259,6 +263,9 @@ class DecisionServices:
             backtest_id=bt.id,
             backtest_status=bt.status,
             deflated_sharpe=float(bt.summary.get("deflated_sharpe", 0.0)),
+            avoid_news=bool(bt.config.get("avoid_news", False)),
+            news_before_minutes=before,
+            news_after_minutes=after,
         )
         agent = SignalAgent()
         out = agent.run(inp, snap)

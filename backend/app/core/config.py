@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
@@ -414,6 +416,48 @@ class BacktestConfig(_Strict):
     )
 
 
+class NewsReleaseSeries(_Strict):
+    """One recurring scheduled release; dates are local, with an optional own time."""
+
+    name: str
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    time: str = Field(pattern=r"^\d{2}:\d{2}$")
+    timezone: str = "America/New_York"
+    dates: list[str] = Field(description='"YYYY-MM-DD" or "YYYY-MM-DD HH:MM"')
+
+    def times(self) -> list[datetime]:
+        """Release times in UTC."""
+        tz = ZoneInfo(self.timezone)
+        return [
+            datetime.strptime(d if " " in d else f"{d} {self.time}", "%Y-%m-%d %H:%M")
+            .replace(tzinfo=tz)
+            .astimezone(UTC)
+            for d in self.dates
+        ]
+
+
+class NewsCalendarConfig(_Strict):
+    """Scheduled high-impact releases used by backtests (config/news_calendar.yaml)."""
+
+    before_minutes: int = Field(ge=0)
+    after_minutes: int = Field(ge=0)
+    coverage_start: date
+    coverage_end: date
+    releases: list[NewsReleaseSeries]
+
+    @model_validator(mode="after")
+    def _check(self) -> NewsCalendarConfig:
+        for r in self.releases:
+            days = [d[:10] for d in r.dates]
+            if days != sorted(set(days)):
+                raise ValueError(f"{r.name}: dates must be ascending and unique")
+            r.times()  # raises on a malformed date
+        return self
+
+    def times_for(self, currencies: set[str]) -> list[datetime]:
+        return sorted({t for r in self.releases if r.currency in currencies for t in r.times()})
+
+
 class BootstrapConfig(_Strict):
     window: int = Field(ge=50)
     paths: int = Field(ge=100)
@@ -494,6 +538,7 @@ class YamlConfig(_Strict):
     news: NewsConfig
     risk: RiskConfig
     backtest: BacktestConfig
+    news_calendar: NewsCalendarConfig
     forecast: ForecastConfig
     decision: DecisionConfig
 
@@ -516,6 +561,7 @@ def load_yaml_config(config_dir: Path) -> YamlConfig:
             "news": _read_yaml(config_dir / "news.yaml"),
             "risk": _read_yaml(config_dir / "risk.yaml"),
             "backtest": _read_yaml(config_dir / "backtest.yaml"),
+            "news_calendar": _read_yaml(config_dir / "news_calendar.yaml"),
             "forecast": _read_yaml(config_dir / "forecast.yaml"),
             "decision": _read_yaml(config_dir / "decision.yaml"),
         }

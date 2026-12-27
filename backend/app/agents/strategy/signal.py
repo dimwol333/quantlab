@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -23,6 +23,7 @@ from pydantic import Field
 
 from app.agents.base import Agent, AgentInput, AgentModel, AgentOutput
 from app.agents.strategy.engine import CostModel, simulate
+from app.agents.strategy.news_filter import near_news, without_news_entries
 from app.agents.strategy.strategies import CompanionData, PriceData, get_strategy
 from app.core.config import UnitRule
 from app.core.enums import AssetClass, Timeframe
@@ -40,6 +41,9 @@ class SignalInput(AgentInput):
     backtest_id: uuid.UUID
     backtest_status: str
     deflated_sharpe: float
+    avoid_news: bool = False
+    news_before_minutes: int = 60
+    news_after_minutes: int = 60
 
 
 class SignalSnapshot(AgentModel):
@@ -52,6 +56,8 @@ class SignalSnapshot(AgentModel):
     companion_high: list[float | None] | None = None
     companion_low: list[float | None] | None = None
     companion_close: list[float | None] | None = None
+    news_ts: list[datetime] = Field(default=[])
+    news_end: datetime | None = None
 
 
 class SignalOutput(AgentOutput):
@@ -92,6 +98,20 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             snap.ts, snap.open, snap.high, snap.low, snap.close, companion_from(snap)
         )
         sig = strat.generate_signals(data, params)
+        warnings: list[str] = []
+        raw_want = int(sig.entry[n - 1])
+        if inp.avoid_news:
+            # validated without news entries, so its live signals skip them too
+            near = near_news(
+                snap.ts,
+                inp.timeframe.duration,
+                snap.news_ts,
+                before=timedelta(minutes=inp.news_before_minutes),
+                after=timedelta(minutes=inp.news_after_minutes),
+            )
+            sig = without_news_entries(sig, near)
+            if snap.news_end is None or snap.ts[-1] > snap.news_end:
+                warnings.append("news calendar is out of date: recent entries are not filtered")
         sim = simulate(
             data,
             sig,
@@ -135,6 +155,8 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             )
         else:
             reasoning.append(f"{inp.strategy} is flat at the last bar")
+        if raw_want and not want:
+            reasoning.append("The latest entry signal was skipped: too close to scheduled news")
         reasoning.append(
             f"Backtest {inp.backtest_id} status {inp.backtest_status}, "
             f"deflated Sharpe {inp.deflated_sharpe:.3f}, params {params.model_dump()}"
@@ -144,7 +166,7 @@ class SignalAgent(Agent[SignalInput, SignalSnapshot, SignalOutput]):
             symbol=inp.symbol,
             as_of=inp.as_of,
             data_sources=["ohlcv", f"backtest:{inp.backtest_id}"],
-            warnings=[],
+            warnings=warnings,
             asset_class=inp.asset_class,
             timeframe=inp.timeframe,
             strategy=inp.strategy,

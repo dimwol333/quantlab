@@ -246,6 +246,7 @@ export interface BacktestSummary {
   data_end: string;
   holdout_start: string;
   git_commit: string;
+  avoid_news: boolean;
   created_at: string;
 }
 
@@ -270,6 +271,7 @@ export interface LeaderboardEntry {
   oos_trades: number | null;
   is_trades: number | null;
   deflated_sharpe: number | null;
+  avoid_news: boolean;
   params: Record<string, unknown>;
   data_end: string;
   created_at: string;

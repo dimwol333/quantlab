@@ -12,6 +12,7 @@ export default function StrategyLab() {
   const [symbol, setSymbol] = useState("");
   const [timeframe, setTimeframe] = useState<Timeframe>("1d");
   const [grid, setGrid] = useState("");
+  const [avoidNews, setAvoidNews] = useState(false);
   const [gridError, setGridError] = useState<string | null>(null);
   const start = useStartJob("/backtests");
   const job = useJob(start.data?.job_id);
@@ -37,7 +38,7 @@ export default function StrategyLab() {
       return;
     }
     setGridError(null);
-    start.mutate({ strategy, symbol, timeframe, grid: parsed });
+    start.mutate({ strategy, symbol, timeframe, grid: parsed, avoid_news: avoidNews });
   }
 
   const backtestId = job.data?.result?.["backtest_id"] as string | undefined;
@@ -66,6 +67,8 @@ export default function StrategyLab() {
             <label>Parameter grid (JSON)
               <textarea rows={6} value={grid} onChange={(e) => setGrid(e.target.value)} aria-label="grid" />
             </label>
+            <label className="check"><input type="checkbox" checked={avoidNews} aria-label="avoid news"
+              onChange={(e) => setAvoidNews(e.target.checked)} /> Avoid news: skip entries around scheduled high-impact US releases</label>
             <button type="submit" disabled={start.isPending || !strategy || !symbol}>Run backtest</button>
           </form>
           {gridError ? <p className="error" role="alert">{gridError}</p> : null}

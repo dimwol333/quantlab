@@ -180,6 +180,7 @@ async def _backtest(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
             start=_dt(p.get("start")),
             end=_dt(p.get("end")),
             grid=p.get("grid"),
+            avoid_news=bool(p.get("avoid_news", False)),
             job_id=job.id,
         )
     out = result.output
@@ -228,7 +229,12 @@ async def _scan(ctx: JobContext, job: Job) -> tuple[dict[str, Any], bool]:
             try:
                 async with ctx.sessionmaker() as session:
                     bt, res = await BacktestService(session, ctx.registry, ctx.config).run(
-                        strategy=name, ticker=ticker, timeframe=tf, as_of=ctx.clock(), job_id=job.id
+                        strategy=name,
+                        ticker=ticker,
+                        timeframe=tf,
+                        as_of=ctx.clock(),
+                        avoid_news=bool(p.get("avoid_news", False)),
+                        job_id=job.id,
                     )
                 status = res.output.status
                 rows.append(

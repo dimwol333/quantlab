@@ -19,7 +19,9 @@ Pipeline for one (strategy, symbol, timeframe):
    entry): trade-order reshuffles (drawdown) and bootstrap resamples (return
    and drawdown), seeded so results repeat.
 7. Regimes: trades grouped by the Agent 2 trend regime (ADX) and volatility
-   regime (ATR% percentile) at entry.
+   regime (ATR% percentile) at entry, and by whether they were entered around
+   scheduled high-impact news. With ``avoid_news`` those entries are skipped
+   in every step above (see ``news_filter``).
 8. Rejection rules (all thresholds in config/backtest.yaml). Any failure
    means REJECTED:
    IS trades < min, OOS trades < min, OOS Sharpe < ratio x IS Sharpe,
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import numpy as np
@@ -59,6 +62,7 @@ from app.agents.strategy.models import (
     TradeRecord,
     WalkForwardWindow,
 )
+from app.agents.strategy.news_filter import near_news, without_news_entries
 from app.agents.strategy.signal import companion_from
 from app.agents.strategy.strategies import (
     PriceData,
@@ -123,11 +127,25 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
         )
         self.rule = metal.units if metal else self.risk.units[inp.asset_class]
         self._signals: dict[str, Signals] = {}
+        self.avoid_news = inp.avoid_news
+        self.news_span = (
+            (snap.news_start, snap.news_end) if snap.news_ts and snap.news_start else None
+        )
+        self.near_news = near_news(
+            snap.ts,
+            inp.timeframe.duration,
+            snap.news_ts,
+            before=timedelta(minutes=inp.news_before_minutes),
+            after=timedelta(minutes=inp.news_after_minutes),
+        )
 
     def _sig(self, strat: Strategy, p: StrategyParams) -> Signals:
         key = p.model_dump_json()
         if key not in self._signals:
-            self._signals[key] = strat.generate_signals(self.data, p)
+            sig = strat.generate_signals(self.data, p)
+            self._signals[key] = (
+                without_news_entries(sig, self.near_news) if self.avoid_news else sig
+            )
         return self._signals[key]
 
     def _sim(self, strat: Strategy, p: StrategyParams, start: int, end: int) -> SimResult:
@@ -183,6 +201,12 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
             raise ValueError("parameter grid has no valid combination")
         cfg, rej = self.cfg, self.cfg.rejection
         warnings: list[str] = []
+        if inp.avoid_news and self.news_span is None:
+            raise ValueError(f"the news calendar has no releases for {inp.symbol}")
+        if inp.avoid_news and snap.news_start and snap.news_start > snap.ts[0]:
+            warnings.append(
+                f"news calendar starts {snap.news_start:%Y-%m-%d}: earlier entries are not filtered"
+            )
         hs = int(n * (1 - cfg.holdout_fraction))
         ts = snap.ts
 
@@ -384,6 +408,7 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
             regimes=regimes,
             deflated_sharpe=round(dsr, 6),
             dsr_benchmark_sharpe=round(sr0, 6),
+            avoid_news=inp.avoid_news,
         )
         return BacktestResult(output=output, trades=trades, equity_curve=curve)
 
@@ -452,8 +477,11 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
             t.volatility.low_percentile,
             t.volatility.high_percentile,
         )
+        groupings: list[tuple[str, list[Any]]] = [("trend", trend), ("volatility", vol)]
+        if self.news_span is not None:
+            groupings.append(("news", self._news_labels()))
         out: dict[str, list[RegimeStat]] = {}
-        for label, series in (("trend", trend), ("volatility", vol)):
+        for label, series in groupings:
             groups: dict[str, list[float]] = defaultdict(list)
             pnl: dict[str, float] = defaultdict(float)
             for tr in sim.trades:
@@ -472,3 +500,14 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
                 for k, v in sorted(groups.items())
             ]
         return out
+
+    def _news_labels(self) -> list[str]:
+        """Per signal bar: NEAR_NEWS, AWAY_FROM_NEWS, or NOT_COVERED by the calendar."""
+        assert self.news_span is not None
+        start, end = self.news_span
+        return [
+            "NOT_COVERED"
+            if (start and t < start) or (end and t > end)
+            else ("NEAR_NEWS" if near else "AWAY_FROM_NEWS")
+            for t, near in zip(self.data.ts, self.near_news.tolist(), strict=True)
+        ]

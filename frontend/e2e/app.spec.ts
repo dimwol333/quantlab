@@ -69,10 +69,12 @@ test("strategy lab runs a backtest through the worker", async ({ page }) => {
   await page.getByRole("link", { name: "Strategy Lab" }).click();
   await page.getByLabel("symbol").selectOption("EUR_USD");
   await expect(page.getByLabel("grid")).not.toHaveValue("");
+  await page.getByLabel("avoid news").check();
   await page.getByRole("button", { name: "Run backtest" }).click();
   await expect(page.getByTestId("job-status")).toContainText("SUCCEEDED", { timeout: 240_000 });
   await page.getByRole("link", { name: "open backtest" }).click();
   await expect(page.getByRole("region", { name: "Validation checks" })).toBeVisible();
+  await expect(page.getByText(/entries around high-impact news skipped/)).toBeVisible();
   await expect(page.getByTestId("equity").locator(".main-svg").first()).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole("link", { name: "Backtesting" }).click();
@@ -114,7 +116,9 @@ test("market scan backtests every strategy and ranks the results", async ({ page
   await expect(page.getByTestId("scan-status")).toContainText("SUCCEEDED", { timeout: 240_000 });
   const board = page.getByTestId("leaderboard");
   // header + 2 symbols x 17 strategies (the SMT strategy needs silver/GBP_USD bars: error)
-  await expect(board.getByRole("row")).toHaveCount(35);
+  // + the Strategy Lab test's "avoid news" run, ranked separately from the plain one
+  await expect(board.getByRole("row")).toHaveCount(36);
+  await expect(board.getByText("· no news")).toHaveCount(1);
   await expect(board.getByRole("cell", { name: "EUR_USD" }).first()).toBeVisible();
 });
 

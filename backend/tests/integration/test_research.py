@@ -550,6 +550,21 @@ async def test_research_api(
     assert acme["checks_passed"] + len(acme["failed_checks"]) == 8
     ranks = [(e["status"] != "VALIDATED", -e["checks_passed"]) for e in board]
     assert ranks == sorted(ranks)
+    # the same strategy with news entries skipped is ranked next to the plain one
+    assert not any(e["avoid_news"] for e in board)
+    quiet, quiet_res = await BacktestService(session, reg, cfg).run(
+        strategy="bollinger_reversion",
+        ticker="EUR_USD",
+        timeframe=Timeframe.D1,
+        as_of=AS_OF,
+        avoid_news=True,
+    )
+    assert "NEAR_NEWS" not in {r.regime for r in quiet_res.output.regimes["news"]}
+    board = (await client.get("/api/v1/backtests/leaderboard", headers=h)).json()
+    eur = {e["avoid_news"]: e["backtest_id"] for e in board if e["symbol"] == "EUR_USD"}
+    assert eur == {False: str(other.id), True: str(quiet.id)}
+    detail = (await client.get(f"/api/v1/backtests/{quiet.id}", headers=h)).json()
+    assert detail["avoid_news"] is True
     # symbols dropped from the universe are not ranked
     acme_sym = await session.scalar(select(Symbol).where(Symbol.ticker == "ACME"))
     assert acme_sym is not None
@@ -562,7 +577,7 @@ async def test_research_api(
     fx_only = (
         await client.get("/api/v1/backtests/leaderboard", headers=h, params={"asset_class": "FX"})
     ).json()
-    assert [e["backtest_id"] for e in fx_only] == [str(other.id)]
+    assert {e["backtest_id"] for e in fx_only} == {str(other.id), str(quiet.id)}
     none = await client.get("/api/v1/backtests/leaderboard", headers=h, params={"timeframe": "4h"})
     assert none.json() == []
     status_filtered = (

@@ -23,6 +23,9 @@ class BacktestInput(AgentInput):
     strategy: str
     strategy_version: str
     grid: dict[str, list[Any]] | None = Field(default=None, description="Override default grid")
+    avoid_news: bool = Field(default=False, description="Skip entries around scheduled news")
+    news_before_minutes: int = 60
+    news_after_minutes: int = 60
 
 
 class BacktestSnapshot(AgentModel):
@@ -38,6 +41,9 @@ class BacktestSnapshot(AgentModel):
     companion_high: list[float | None] | None = None
     companion_low: list[float | None] | None = None
     companion_close: list[float | None] | None = None
+    news_ts: list[datetime] = Field(default=[], description="Scheduled high-impact releases")
+    news_start: datetime | None = Field(default=None, description="Calendar covers from here")
+    news_end: datetime | None = None
 
     @model_validator(mode="after")
     def _lengths(self) -> BacktestSnapshot:
@@ -154,3 +160,4 @@ class BacktestOutput(AgentOutput):
     regimes: dict[str, list[RegimeStat]]
     deflated_sharpe: float
     dsr_benchmark_sharpe: float
+    avoid_news: bool = False

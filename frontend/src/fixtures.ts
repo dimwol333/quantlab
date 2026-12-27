@@ -66,7 +66,7 @@ const metrics: Metrics = {
 export const backtest: BacktestDetail = {
   id: "bt-1", strategy: "sma_crossover", symbol: "EUR_USD", timeframe: "1d", status: "REJECTED",
   params: { fast: 10, slow: 50 }, reasons: ["Holdout Sharpe below threshold"], data_start: "2021-01-01T00:00:00Z",
-  data_end: "2023-12-31T00:00:00Z", holdout_start: "2023-06-01T00:00:00Z", git_commit: "deadbee",
+  data_end: "2023-12-31T00:00:00Z", holdout_start: "2023-06-01T00:00:00Z", git_commit: "deadbee", avoid_news: true,
   created_at: "2024-01-01T00:00:00Z", agent_run_id: null, job_id: null,
   result: {
     status: "REJECTED", reasons: ["Holdout Sharpe below threshold"],
@@ -80,7 +80,8 @@ export const backtest: BacktestDetail = {
       bootstrap_total_return: { p5: -0.05, p50: 0.2, p95: 0.4 } },
     sensitivity: { base_sharpe: 1.1, collapsed: true, points: [] },
     heatmap: { x_param: "fast", y_param: "slow", x_values: [10, 20], y_values: [50], sharpe: [[1.1, 0.9]] },
-    regimes: { trend: [{ regime: "UPTREND", trades: 20, win_rate: 0.6, avg_r_multiple: 0.5, net_pnl: 300 }] },
+    regimes: { trend: [{ regime: "UPTREND", trades: 20, win_rate: 0.6, avg_r_multiple: 0.5, net_pnl: 300 }],
+      news: [{ regime: "NEAR_NEWS", trades: 5, win_rate: 0.4, avg_r_multiple: -0.1, net_pnl: -20 }] },
     deflated_sharpe: 0.42,
   },
 };
