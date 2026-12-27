@@ -606,3 +606,8 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   GBPJPY -4R, USDCHF -15R); any later candle 2,423 trades, 38.1% wins, -0.061R +/- 0.05,
   -147R. Mondays were the worst weekday in both versions (-0.21R and -0.15R per trade; in
   2009-2016 about -0.08R and -0.11R). The rest of the week is still not profitable.
+  Last five years (11 December 2021 to 11 December 2026), no Mondays: next candle 544
+  trades, 39.3% wins, 40.6% needed, -0.032R +/- 0.10, -18R; any later candle 1,233
+  trades, 39.3% wins, -0.033R +/- 0.07, -41R. EURUSD with any later candle made +18R (386
+  trades, +0.046R +/- 0.13), all of it in 2026, after -40R in the five years before: not
+  evidence of an edge.
