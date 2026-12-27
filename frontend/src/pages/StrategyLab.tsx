@@ -68,7 +68,7 @@ export default function StrategyLab() {
               <textarea rows={6} value={grid} onChange={(e) => setGrid(e.target.value)} aria-label="grid" />
             </label>
             <label className="check"><input type="checkbox" checked={avoidNews} aria-label="avoid news"
-              onChange={(e) => setAvoidNews(e.target.checked)} /> Avoid news: skip entries around scheduled high-impact US releases</label>
+              onChange={(e) => setAvoidNews(e.target.checked)} /> Avoid news: skip entries within 1 hour of any red-folder news (4h and 1d: CPI, FOMC and NFP only)</label>
             <button type="submit" disabled={start.isPending || !strategy || !symbol}>Run backtest</button>
           </form>
           {gridError ? <p className="error" role="alert">{gridError}</p> : null}

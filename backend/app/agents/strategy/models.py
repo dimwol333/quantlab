@@ -44,6 +44,9 @@ class BacktestSnapshot(AgentModel):
     news_ts: list[datetime] = Field(default=[], description="Scheduled high-impact releases")
     news_start: datetime | None = Field(default=None, description="Calendar covers from here")
     news_end: datetime | None = None
+    news_complete_until: datetime | None = Field(
+        default=None, description="After this only the main releases are listed"
+    )
 
     @model_validator(mode="after")
     def _lengths(self) -> BacktestSnapshot:

@@ -566,6 +566,7 @@ async def test_research_api(
     assert eur == {False: str(other.id), True: str(quiet.id)}
     detail = (await client.get(f"/api/v1/backtests/{quiet.id}", headers=h)).json()
     assert detail["avoid_news"] is True
+    assert detail["result"]["warnings"] == quiet_res.output.warnings
     # symbols dropped from the universe are not ranked
     acme_sym = await session.scalar(select(Symbol).where(Symbol.ticker == "ACME"))
     assert acme_sym is not None

@@ -87,12 +87,24 @@ async def companion_series(
     return ticker, {"companion_high": col(1), "companion_low": col(2), "companion_close": col(3)}
 
 
-def news_series(config: YamlConfig, sym: Symbol) -> dict[str, Any]:
-    """Snapshot fields with the scheduled high-impact releases that move the symbol.
+def news_series(config: YamlConfig, sym: Symbol, timeframe: Timeframe) -> dict[str, Any]:
+    """Snapshot fields with the scheduled high-impact news that counts for the symbol.
 
-    US releases count for every FX pair, including crosses without the dollar.
+    FX up to 1h bars: every red-folder event of every currency. Slower bars: the main US
+    releases only, also for crosses without the dollar (with several red events a day, a
+    window of a whole 4h or daily bar around each would leave no entries).
     """
     cal = config.news_calendar
+    if sym.asset_class is AssetClass.FX and cal.events and timeframe.intraday_fixed:
+        until = cal.events_complete_until
+        return {
+            "news_ts": cal.all_times(),
+            "news_start": datetime.combine(cal.coverage_start, time.min, tzinfo=UTC),
+            "news_end": datetime.combine(cal.coverage_end, time.max, tzinfo=UTC),
+            "news_complete_until": (
+                datetime.combine(until, time.max, tzinfo=UTC) if until else None
+            ),
+        }
     currencies = {c for c in (sym.base_currency, quote_currency(sym)) if c}
     if sym.asset_class is AssetClass.FX:
         currencies.add("USD")
@@ -272,7 +284,7 @@ class BacktestService:
             source=rows[-1].source,
             adjusted=adjusted,
             **companion,
-            **news_series(self.config, sym),
+            **news_series(self.config, sym, timeframe),
         )
         inp = BacktestInput(
             symbol=sym.ticker,

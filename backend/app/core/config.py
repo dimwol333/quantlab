@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import csv
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -444,6 +445,9 @@ class NewsCalendarConfig(_Strict):
     coverage_start: date
     coverage_end: date
     releases: list[NewsReleaseSeries]
+    events_file: str | None = None
+    events_complete_until: date | None = None
+    events: list[datetime] = Field(default=[], repr=False, description="All red-folder times")
 
     @model_validator(mode="after")
     def _check(self) -> NewsCalendarConfig:
@@ -455,7 +459,12 @@ class NewsCalendarConfig(_Strict):
         return self
 
     def times_for(self, currencies: set[str]) -> list[datetime]:
+        """The main releases (``releases``) of these currencies."""
         return sorted({t for r in self.releases if r.currency in currencies for t in r.times()})
+
+    def all_times(self) -> list[datetime]:
+        """Every red-folder event of every currency, and the main releases."""
+        return sorted({*self.events, *(t for r in self.releases for t in r.times())})
 
 
 class BootstrapConfig(_Strict):
@@ -548,6 +557,18 @@ def _read_yaml(path: Path) -> object:
         return yaml.safe_load(fh)
 
 
+def _read_news_calendar(config_dir: Path) -> object:
+    """news_calendar.yaml plus the event times of its ``events_file`` (time_utc,currencies)."""
+    cal = _read_yaml(config_dir / "news_calendar.yaml")
+    if isinstance(cal, dict) and cal.get("events_file"):
+        with (config_dir / cal["events_file"]).open("r", encoding="utf-8", newline="") as fh:
+            cal["events"] = [
+                datetime.strptime(row["time_utc"], "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+                for row in csv.DictReader(fh)
+            ]
+    return cal
+
+
 def load_yaml_config(config_dir: Path) -> YamlConfig:
     return YamlConfig.model_validate(
         {
@@ -561,7 +582,7 @@ def load_yaml_config(config_dir: Path) -> YamlConfig:
             "news": _read_yaml(config_dir / "news.yaml"),
             "risk": _read_yaml(config_dir / "risk.yaml"),
             "backtest": _read_yaml(config_dir / "backtest.yaml"),
-            "news_calendar": _read_yaml(config_dir / "news_calendar.yaml"),
+            "news_calendar": _read_news_calendar(config_dir),
             "forecast": _read_yaml(config_dir / "forecast.yaml"),
             "decision": _read_yaml(config_dir / "decision.yaml"),
         }

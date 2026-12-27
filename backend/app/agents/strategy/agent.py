@@ -207,6 +207,12 @@ class BacktestAgent(Agent[BacktestInput, BacktestSnapshot, BacktestOutput]):
             warnings.append(
                 f"news calendar starts {snap.news_start:%Y-%m-%d}: earlier entries are not filtered"
             )
+        complete = snap.news_complete_until
+        if inp.avoid_news and complete and complete < snap.ts[-1]:
+            warnings.append(
+                f"the full red-folder news list ends {complete:%Y-%m-%d}: after that only the "
+                "main releases (CPI, FOMC, NFP) are filtered"
+            )
         hs = int(n * (1 - cfg.holdout_fraction))
         ts = snap.ts
 

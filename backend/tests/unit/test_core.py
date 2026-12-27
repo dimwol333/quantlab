@@ -60,7 +60,7 @@ def test_yaml_config_loads_and_is_strict(tmp_path: Path) -> None:
     cfg = get_yaml_config()
     assert Timeframe.H4 in cfg.market_data.timeframes
     assert cfg.providers.ohlcv[AssetClass.FX][0] == "oanda"
-    for src in get_settings().app_config_dir.glob("*.yaml"):
+    for src in get_settings().app_config_dir.glob("*.*"):
         (tmp_path / src.name).write_text(src.read_text())
     (tmp_path / "providers.yaml").write_text(
         (tmp_path / "providers.yaml").read_text() + "\nunknown_key: 1\n"

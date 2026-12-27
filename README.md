@@ -107,11 +107,14 @@ series are not updated automatically: import newer files to extend them.
 
 ## News filter
 
-Every backtest splits its trades into those entered around scheduled high-impact US
-releases (jobs report, CPI, Fed decision) and the rest: see the **news** table under
+Every backtest splits its trades into those entered within an hour of high-impact
+("red folder") news and the rest (all currencies on 5m, 15m and 1h bars; only US CPI,
+Fed decisions and jobs reports on 4h and 1d): see the **news** table under
 "Regimes" on the backtest page. Tick **Avoid news** in the Strategy Lab or Market Scan to
 skip those entries; the live signal of a strategy validated that way skips them too.
-Dates are in `config/news_calendar.yaml` (to the end of 2026; extend it yearly).
+Dates are in `config/news_calendar.yaml` and `config/red_news.csv`. The full list is
+complete to 7 April 2025; from then to October 2026 it holds only CPI, FOMC and NFP, and
+from October 2026 to March 2027 the main releases of each currency (A-147).
 
 ## Web app
 

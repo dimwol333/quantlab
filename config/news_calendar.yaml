@@ -1,4 +1,4 @@
-# Scheduled high-impact US releases, used by backtests to compare trades entered around
+# Scheduled high-impact ("red folder") news, used by backtests to compare trades entered around
 # news with the rest and, when "avoid news" is on, to skip those entries.
 # Only the scheduled time is used, never the released numbers. Unscheduled events (for
 # example the emergency rate cuts of March 2020) are left out: nobody could plan for them.
@@ -9,7 +9,14 @@
 before_minutes: 60
 after_minutes: 60
 coverage_start: 2009-01-01
-coverage_end: 2026-12-31
+coverage_end: 2027-03-31
+
+# Every red-folder event of every currency (UTC), used on 5m, 15m and 1h bars. On 4h and
+# 1d bars only the releases below count: with about three red events a day, no entry
+# would be left. The list is complete until events_complete_until; after that it holds
+# only the main releases from October 2026 on (sources and limits: ASSUMPTIONS A-147).
+events_file: red_news.csv
+events_complete_until: 2025-04-07
 
 releases:
   # Jobs report / NFP (ALFRED release 50; first date of the month, later ones are revisions).

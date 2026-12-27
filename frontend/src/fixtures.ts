@@ -82,7 +82,7 @@ export const backtest: BacktestDetail = {
     heatmap: { x_param: "fast", y_param: "slow", x_values: [10, 20], y_values: [50], sharpe: [[1.1, 0.9]] },
     regimes: { trend: [{ regime: "UPTREND", trades: 20, win_rate: 0.6, avg_r_multiple: 0.5, net_pnl: 300 }],
       news: [{ regime: "NEAR_NEWS", trades: 5, win_rate: 0.4, avg_r_multiple: -0.1, net_pnl: -20 }] },
-    deflated_sharpe: 0.42,
+    deflated_sharpe: 0.42, warnings: ["the full red-folder news list ends 2025-04-07"],
   },
 };
 

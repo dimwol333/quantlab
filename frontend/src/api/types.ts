@@ -216,6 +216,7 @@ export interface Check {
 }
 
 export interface BacktestResult {
+  warnings?: string[];
   status: "VALIDATED" | "REJECTED";
   reasons: string[];
   checks: Check[];

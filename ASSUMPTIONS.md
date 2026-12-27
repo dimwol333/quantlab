@@ -544,8 +544,31 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   profitable in 2009-2018. Without costs the average is about zero. Highest win rate:
   64% (stop mid-range, target 0.5R), where 67% is needed to break even. GBPJPY, retest
   candle close, stop mid-range, target 2R: -0.08R in 2009-2018 but +0.19R in 2019-2025
-  (404 trades, 41% wins, 34.5% needed). That was picked with hindsight, so it is a
-  candidate for a demo test, not evidence of an edge.
+  (404 trades, 41% wins, 34.5% needed). That was picked with hindsight, so it was a
+  candidate for a demo test, not evidence of an edge. It failed on later data (A-147).
   With the 1:2 target alone (version 1.1.0), QuantLab on 15m bars rejects all three
   pairs; win rate on the final 20% of the data: EURUSD 28.8%, USDCHF 32.1%, GBPJPY
   42.4%. The setting that did best before that period was used for each.
+- **A-147 Red-folder news (`config/red_news.csv`).** On 5m, 15m and 1h FX bars the news
+  filter uses every event Forex Factory marks high impact, for every currency; on 4h and
+  1d bars only the main US releases (A-144), because with about three red events a day a
+  window of a whole bar around each would remove nearly every entry. Source to 7 April
+  2025: the Forex Factory history published at Hugging Face (Ehsanrs2/
+  Forex_Factory_Calendar, MIT). Its times needed repair. Events that share a time with
+  another event are stamped midnight there (31% of red events): they were matched to the
+  times listed that day by the event's usual local release time, central bank decisions
+  to their published times. Checked against the official dates: 519 of 519 jobs, CPI and
+  Fed releases agree. When known times of scheduled data were hidden, about 95% of those
+  matched in the event's own currency came back within 5 minutes. 128 events (mostly speeches) could
+  not be placed and are left out. Summer times from 2023 were an hour off and are
+  corrected. High impact is Forex Factory's label as stored in 2025. From October 2026:
+  high-impact releases from Forexuro (https://forexuro.com, CC BY 4.0) and TradingLookup
+  (CC BY 4.0), without lesser red events. April 2025 to October 2026: US releases only;
+  the backtest page says so.
+  Result for `prev_day_break_retest` (1:2, stop mid-range, minute-by-minute simulation):
+  27% of entries were near red news. Near-news entries did not do reliably worse (-0.19R
+  against -0.15R, t = -1.2). Excluding them all, EURUSD and USDCHF still lose in both
+  2009-2018 and 2019-2025. GBPJPY (retest candle close) stays at +0.17R in 2019 to March
+  2025, but on data not used to pick it, April 2025 to August 2026 (GBPUSD x USDJPY,
+  which reproduces the earlier result), it lost: 97 trades, 28% wins, -0.20R. It is no
+  longer a demo candidate.

@@ -73,6 +73,7 @@ export function BacktestDetailPage() {
       <p className="muted">Params {JSON.stringify(r.best_params)} · {r.n_trials} trials · data {day(b.data_start)} → {day(b.data_end)} ·
         holdout from {day(b.holdout_start)} · commit {b.git_commit}
         {b.avoid_news ? " · entries around high-impact news skipped" : ""}</p>
+      {r.warnings?.length ? <p className="muted" data-testid="warnings">Note: {r.warnings.join(" · ")}</p> : null}
       {r.reasons.length ? (
         <Card title="Rejection reasons"><ul className="plain">{r.reasons.map((x) => <li key={x} className="neg">{x}</li>)}</ul></Card>
       ) : null}
@@ -123,8 +124,8 @@ export function BacktestDetailPage() {
       ) : null}
       <Card title="Regimes (at entry)">
         {r.regimes["news"] ? (
-          <p className="muted">News: NEAR_NEWS trades were entered around a scheduled high-impact US release
-            (jobs report, inflation, Fed decision). Compare their win rate and average R with AWAY_FROM_NEWS.</p>
+          <p className="muted">News: NEAR_NEWS trades were entered within an hour of red-folder news
+            (any currency; on 4h and 1d only CPI, FOMC and NFP). Compare their win rate and average R with AWAY_FROM_NEWS.</p>
         ) : null}
         {Object.entries(r.regimes).map(([kind, rows]) => (
           <table key={kind}>

@@ -248,7 +248,7 @@ class DecisionServices:
             comp_ticker, comp = await companion_series(self.session, self.config, sym, tf, ts)
             # without companion bars SMT never confirms, so the strategy stays flat
             companion = {"companion_symbol": comp_ticker, **(comp or {})}
-        news = news_series(self.config, sym)
+        news = news_series(self.config, sym, tf)
         snap = SignalSnapshot(
             ts=ts, **px, **companion, news_ts=news["news_ts"], news_end=news["news_end"]
         )

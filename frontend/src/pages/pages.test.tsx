@@ -232,6 +232,7 @@ describe("backtesting dashboard", () => {
     expect(screen.getByText("UPTREND")).toBeInTheDocument();
     expect(screen.getByText("NEAR_NEWS")).toBeInTheDocument();
     expect(screen.getByText(/entries around high-impact news skipped/)).toBeInTheDocument();
+    expect(screen.getByTestId("warnings")).toHaveTextContent("red-folder news list ends 2025-04-07");
     expect(await screen.findByText("STOP")).toBeInTheDocument();
   });
 

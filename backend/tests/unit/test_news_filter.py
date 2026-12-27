@@ -12,6 +12,9 @@ from app.agents.strategy.news_filter import near_news, without_news_entries
 from app.agents.strategy.signal import SignalAgent
 from app.agents.strategy.strategies import Signals
 from app.core.config import NewsCalendarConfig, NewsReleaseSeries, get_yaml_config
+from app.core.enums import AssetClass, Timeframe
+from app.models import Symbol
+from app.services.backtests import news_series
 from tests.unit.test_backtest import agent, inp, sine_snapshot
 from tests.unit.test_forecast_signal import sinp, ssnap
 
@@ -85,6 +88,41 @@ def test_calendar_times_follow_daylight_saving_and_currencies() -> None:
         )
 
 
+def test_red_folder_list_is_complete_and_on_time() -> None:
+    cal = get_yaml_config().news_calendar
+    red = set(cal.events)
+    assert len(red) == len(cal.events)
+    assert cal.events == sorted(cal.events)
+    assert cal.events_complete_until == date(2025, 4, 7)
+    # the main US releases come from official sources: the list must agree with them
+    for r in cal.releases:
+        times = [t for t in r.times() if t.date() <= cal.events_complete_until]
+        hits = sum(any(t + timedelta(minutes=m) in red for m in range(-10, 11)) for t in times)
+        assert hits == len(times), r.name
+    # decisions with well-known local times: Bank of England, ECB, RBA, Bank of Canada
+    for t in (
+        datetime(2016, 8, 4, 11, tzinfo=UTC),
+        datetime(2024, 6, 6, 12, 15, tzinfo=UTC),
+        datetime(2023, 11, 7, 3, 30, tzinfo=UTC),
+        datetime(2024, 6, 5, 13, 45, tzinfo=UTC),
+    ):
+        assert t in red, t
+    assert set(cal.all_times()) >= red | set(cal.times_for({"USD"}))
+
+
+def test_all_red_news_counts_intraday_and_the_main_releases_on_slow_bars() -> None:
+    cfg = get_yaml_config()
+    gbpjpy = Symbol(ticker="GBP_JPY", asset_class=AssetClass.FX, base_currency="GBP")
+    for tf in (Timeframe.M5, Timeframe.M15, Timeframe.H1):
+        fast = news_series(cfg, gbpjpy, tf)
+        assert fast["news_ts"] == cfg.news_calendar.all_times()
+        assert fast["news_complete_until"].date() == date(2025, 4, 7)
+    for tf in (Timeframe.H4, Timeframe.D1):
+        slow = news_series(cfg, gbpjpy, tf)
+        assert slow["news_ts"] == cfg.news_calendar.times_for({"USD"})
+        assert "news_complete_until" not in slow
+
+
 def test_shipped_calendar_is_plausible() -> None:
     cal = get_yaml_config().news_calendar
     by_name = {r.name: r for r in cal.releases}
@@ -112,6 +150,7 @@ def test_backtest_splits_and_filters_news_trades() -> None:
             "news_ts": [t - timedelta(hours=2) for t in chosen],
             "news_start": snap.ts[500],
             "news_end": snap.ts[-1],
+            "news_complete_until": snap.ts[1000],
         }
     )
     plain = agent().process(inp(with_news, grid=GRID), with_news).output
@@ -129,6 +168,7 @@ def test_backtest_splits_and_filters_news_trades() -> None:
     assert not {t.entry_ts for t in res.trades} & set(chosen)
     assert res.output.metrics_full.trade_count < base.output.metrics_full.trade_count
     assert any("news calendar starts" in w for w in res.output.warnings)
+    assert any("red-folder news list ends" in w for w in res.output.warnings)
 
     with pytest.raises(ValueError, match="no releases"):
         agent().process(inp(snap, grid=GRID).model_copy(update={"avoid_news": True}), snap)
