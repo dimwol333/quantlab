@@ -582,3 +582,7 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   list limited to US releases until October 2026) GBPJPY fell to 24.7% wins and USDCHF
   rose to 44.7% (76 trades) after losing in both earlier periods: the pair that looks
   good keeps changing, which is what luck looks like.
+  Same rules and data with a 1:1.5 target: 2,271 trades, 37.9% wins, 40.2% needed,
+  -0.058R +/- 0.05 per trade, -132R (EURUSD -78R, USDCHF -37R, GBPJPY -18R). The nearer
+  target wins more often but not often enough; all three pairs together lose in each of
+  the three periods. The strategy in the app keeps its 1:2 target.
