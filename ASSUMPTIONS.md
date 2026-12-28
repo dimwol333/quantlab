@@ -660,3 +660,16 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   above zero (+0.6R). Gold with the stop at the middle of yesterday's range made +44R at
   1:2, all of it from buys, after -47R in 2009-2016. GBPJPY with that stop at 1:3 made
   +31R (and +64R in 2009-2016) but lost 32R in 2025-2026. No reliable edge.
+- **A-153 A-152 with a retest after the 4h close.** After the 4h close beyond the level,
+  entry when price touches the level again later that day. 11 December 2021 to 11 December
+  2026 only, 49 stop and target pairs, costs and news as in A-151. EURUSD, GBPJPY and
+  USDCHF together, stop 1.5 x the first 30m candle, target 1:1.5: 1,049 trades, 39.6%
+  wins, 40.6% needed, -28.5R. Best pair: stop on the other side of yesterday's range,
+  target 1:3: 261 trades, 28.0% wins, 25.3% needed, +27.6R (+0.106R +/- 0.22), of which
+  +3R in the last two years; luck alone gives a best of 49 this good 71% of the time (week
+  bootstrap). Variations: retest during the next 4h candle only, or entry after the retest
+  candle closes back beyond the level. The strongest of the 20 grids tried is gold with
+  the retest close, stop at the middle of yesterday's range, target 1:4: 127 trades, 30.7%
+  wins, 20.3% needed, +65.5R, positive in each year 2022-2026; 7% by luck within its own
+  grid, so one such result among 20 grids is expected. Unproven until checked on data
+  before December 2021.
