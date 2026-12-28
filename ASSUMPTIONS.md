@@ -673,3 +673,15 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   wins, 20.3% needed, +65.5R, positive in each year 2022-2026; 7% by luck within its own
   grid, so one such result among 20 grids is expected. Unproven until checked on data
   before December 2021.
+- **A-154 Price action without indicators.** Six setups fixed beforehand (inside day break,
+  strong close, failed break of the previous day, trend pullback on daily swings, weekly
+  break, 4h engulfing with the daily trend), two stops and targets 1:1, 1:2, 1:3 each,
+  EURUSD, GBPJPY, USDCHF and gold, 11 December 2021 to 11 December 2026, costs, swaps and
+  red news as before. Chosen on the first three years: strong close, i.e. the day closes
+  above the previous day's high in the top quarter of its own range (mirrored for sells),
+  entry two hours after the daily close or once red news has passed, stop at the middle of
+  that day, target 1:3. First three years +72.5R, last two +7.9R, together 1,101 trades,
+  27.2% wins, 25.4% needed, +80.4R (+0.073R +/- 0.11). Gold makes 75R of it, the three
+  pairs 6R, and 2026 lost 20R. The runner-up (failed break, 1:1) lost 23R in the last two
+  years. Luck alone gives a best of 36 at least this good 83% of the time. A demo
+  candidate, not a proven edge. Not added to the app.
