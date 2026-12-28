@@ -685,3 +685,6 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   pairs 6R, and 2026 lost 20R. The runner-up (failed break, 1:1) lost 23R in the last two
   years. Luck alone gives a best of 36 at least this good 83% of the time. A demo
   candidate, not a proven edge. Not added to the app.
+  Strong close with a 1:1.5 target, same five years: 1,484 trades, 40.4% wins, 40.3%
+  needed, +0.9R. Gold +53.0R (379 trades, 45.9% wins, +0.14R +/- 0.13; first three years
+  +36.7R, last two +16.3R), the three pairs -52.1R (EURUSD -55.2R).
