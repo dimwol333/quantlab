@@ -649,3 +649,14 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   gives no reliable profit. The rebuilt simulation counts a target touched exactly, which
   the A-149 one could miss by rounding (4R in 1,355 trades, including one trade open when
   the price source changes).
+- **A-152 Previous-day break with a 4h close.** Two 30m closes in a row beyond yesterday's
+  high/low, then the first 4h candle (New York 17:00 grid) that ends no earlier and also
+  closes beyond the level; entry at the open of the next 4h candle, no retest. Signals
+  from the last 4h candle of the day are left out (the level expires; including them does
+  not change the picture). Red news, costs, swaps and one trade per pair as in A-151. Ten
+  years to 11 December 2026, EURUSD, GBPJPY and USDCHF together, stop 1.5 x the first 30m
+  candle, target 1:1.5: 2,879 trades, 38.9% wins, 40.6% needed, -0.044R +/- 0.04, -126R
+  (EURUSD +5R, GBPJPY -60R, USDCHF -71R; gold -23R). Of 20 stop and target pairs one is
+  above zero (+0.6R). Gold with the stop at the middle of yesterday's range made +44R at
+  1:2, all of it from buys, after -47R in 2009-2016. GBPJPY with that stop at 1:3 made
+  +31R (and +64R in 2009-2016) but lost 32R in 2025-2026. No reliable edge.
