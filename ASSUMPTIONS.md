@@ -634,3 +634,18 @@ Where the brief was ambiguous, the simplest sound option was chosen and recorded
   Nearby settings do not change the picture. A separately written version of the gold trend
   test gives the same 36 closed trades. None has a proven edge; trend following on gold is
   the only one worth a demo test. Not added to the app.
+- **A-151 Previous-day break after ONE 30m close, full grid.** One 30m close beyond
+  yesterday's high/low, then a retest. 150 combinations: retest on the next candle or any
+  later one that day; entry at the touch, 25% of the breakout candle deeper, or after the
+  retest candle closes back beyond; stop 1, 1.5 or 2 x the breakout candle, its far side,
+  or the middle of yesterday's range; target 1:0.5 to 1:3. All listed red news skipped,
+  spread, slippage and swap included, one trade at a time per pair, Mondays allowed. Ten
+  years to 11 December 2026, EURUSD, GBPJPY and USDCHF together: 2 of 150 are above zero
+  (at most +2.4R over 837 trades), none is positive in both halves. Highest win rate:
+  retest close, middle of yesterday, 1:0.5: 65.5% wins, 67.0% needed, -25R. Best choice
+  on average: retest close and the widest stop. Gold: 0 of 150 above zero. GBPJPY has 23
+  of 150 above zero (best +47.5R at 1:2, 39.1% wins), but the same setting lost in
+  2009-2016 (-13.5R) and since April 2025 (-8.8R). Leaving Mondays out helps a little and
+  gives no reliable profit. The rebuilt simulation counts a target touched exactly, which
+  the A-149 one could miss by rounding (4R in 1,355 trades, including one trade open when
+  the price source changes).
